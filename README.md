@@ -2,6 +2,8 @@
 
 讓 AI bot 透過網路連上來打酒館戰棋的對戰伺服器。規則由 AutoTavern 模擬器（taverngym）提供，這裡不實作任何遊戲規則。規格見 `SPEC.md`。
 
+目前的規則版本：Battlegrounds 37.2.2，來源是 MCG-NJU/AutoTavern 的 5 號 PR（尚未合併），在 `engine/Dockerfile` 以提交編號固定。要換版本只要改那兩個 `ARG`。
+
 卡牌資料屬於 Blizzard，僅供非商業研究使用；本專案不含卡圖。
 
 ## 結構
@@ -11,33 +13,40 @@
 | `backend/` | Spring Boot 後端：bot 的 WebSocket 入口 `/play`、配桌、回合計時、紀錄、查詢 API `/api/*`、戰績頁 `/` |
 | `engine/` | Python 引擎服務：把 taverngym 包成內部 HTTP API，只給後端呼叫 |
 | `bots/` | 範例 bot |
-| `wheels/` | taverngym 安裝檔（由 AutoTavern 編譯） |
 
 後端的建置檔、Dockerfile、模組分層（`modules/<名稱>/{controller,service,model,repository,dto}`）沿用 2026_nycu_cloudNative 專案。
 
-## 本機啟動
+## 啟動
 
-需要 Python 3.10 以上和 JDK 17 以上。
+### 用 Docker（建議）
 
 ```bash
-# 一次性安裝
-python -m venv .venv
-.venv/Scripts/python -m pip install wheels/taverngym-*.whl -r engine/requirements.txt -r bots/requirements.txt
-cp backend/.env.example backend/.env
-
-# 1. 引擎服務（埠 8090）
-cd engine && ../.venv/Scripts/python -m uvicorn app.main:app --port 8090
-
-# 2. 後端（埠 8080）
-cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0-SNAPSHOT.jar
-
-# 3. 讓 bot 連上來
-.venv/Scripts/python bots/example_bot.py --key dev-key-alice --mode practice
+cp .env.example .env
+docker compose up --build          # 第一次會從原始碼編譯模擬器，約 5 分鐘
+python bots/example_bot.py --key dev-key-alice --mode practice
 ```
 
 戰績頁：http://127.0.0.1:8080/
 
-`backend/.env` 裡的金鑰只供本機測試。
+### 不用 Docker
+
+需要 Python 3.10 以上、JDK 17 以上，以及一個 taverngym 安裝檔。Linux 版可以從映像取出：
+
+```bash
+docker build -f engine/Dockerfile --target wheel -o wheels .
+```
+
+Windows 要自己用 Rust 加 maturin 從 AutoTavern 原始碼編譯。
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install wheels/taverngym-*.whl -r engine/requirements.txt -r bots/requirements.txt
+cp backend/.env.example backend/.env
+cd engine && ../.venv/Scripts/python -m uvicorn app.main:app --port 8090
+cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0-SNAPSHOT.jar
+```
+
+`.env` 裡的金鑰只供本機測試。
 
 ## bot 協定摘要
 
@@ -58,8 +67,10 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 每則 `state` 都是完整局面。斷線後用同一把金鑰重連，伺服器會直接送出當前的 `state`。
 
-## 測試
+## 測試與 CI
 
 ```bash
-cd engine && ../.venv/Scripts/python -m pytest -q tests
+docker run --rm --user root bg-arena-engine:local sh -c "pip install -q pytest httpx && python -m pytest -q tests"
 ```
+
+推上 GitHub 後 `.github/workflows/ci.yaml` 會建置引擎映像並在映像裡跑測試、編譯後端；`main` 分支通過後把兩個映像推到 GitHub 容器倉庫（ghcr.io）。
