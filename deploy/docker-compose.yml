@@ -1,0 +1,45 @@
+# Production: runs the images published by CI behind Caddy (HTTPS).
+#   cd deploy && cp .env.example .env && edit .env && docker compose up -d
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ARENA_DOMAIN: ${ARENA_DOMAIN:?set ARENA_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+  engine:
+    image: ghcr.io/bruce6005/hspg-engine:${ARENA_TAG:-latest}
+    restart: unless-stopped
+    expose:
+      - "8090"
+
+  backend:
+    image: ghcr.io/bruce6005/hspg-backend:${ARENA_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - engine
+    environment:
+      ARENA_ENGINE_URL: http://engine:8090
+      ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:?set ARENA_BOT_KEYS in .env}
+      ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
+      # Keep the JVM small enough for a 1 GB machine.
+      JAVA_TOOL_OPTIONS: ${ARENA_JAVA_OPTS:--Xmx256m -XX:+UseSerialGC}
+    expose:
+      - "8080"
+    volumes:
+      - arena_data:/data
+
+volumes:
+  arena_data:
+  caddy_data:
+  caddy_config:

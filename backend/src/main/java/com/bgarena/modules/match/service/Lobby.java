@@ -107,8 +107,11 @@ public class Lobby {
                     .put("needed", props.rankedMinBots()));
             if (waiting.size() >= props.rankedMinBots() && !startPending) {
                 startPending = true;
-                timer.schedule(this::startRanked, props.lobbyWaitMs(), TimeUnit.MILLISECONDS);
+                timer.schedule(() -> startRanked(null), props.lobbyWaitMs(), TimeUnit.MILLISECONDS);
             }
+            // Nobody else may come: after the maximum wait this bot plays against built-in bots.
+            String bot = c.bot();
+            timer.schedule(() -> startRanked(bot), props.rankedMaxWaitSeconds(), TimeUnit.SECONDS);
         }
     }
 
@@ -122,13 +125,22 @@ public class Lobby {
         t.offer(new Table.ActionEvent(seat, seq, action));
     }
 
-    private void startRanked() {
+    /**
+     * Opens a ranked table for the waiting bots. With waitedOut == null this is the normal start
+     * and needs the minimum number of bots; otherwise it is the maximum-wait timer of that bot,
+     * and starts with whoever is waiting as long as that bot still is.
+     */
+    private void startRanked(String waitedOut) {
         try {
             List<String> bots = new ArrayList<>();
             synchronized (this) {
-                startPending = false;
+                if (waitedOut == null) {
+                    startPending = false;
+                }
                 waiting.removeIf(b -> conn(b) == null);
-                if (waiting.size() < props.rankedMinBots()) {
+                boolean enough = waitedOut == null ? waiting.size() >= props.rankedMinBots()
+                        : waiting.contains(waitedOut);
+                if (!enough) {
                     return;
                 }
                 for (String b : waiting) {

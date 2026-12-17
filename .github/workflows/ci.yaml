@@ -77,3 +77,30 @@ jobs:
           context: backend
           push: true
           tags: ${{ env.REPO }}-backend:latest,${{ env.REPO }}-backend:${{ github.sha }}
+
+  deploy:
+    name: Deploy to the server
+    needs: images
+    if: vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull the new images on the server and restart
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          USER_NAME: ${{ vars.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/deploy "$USER_NAME@$HOST" \
+            "cd hspg/deploy && git pull --ff-only && docker compose pull && docker compose up -d && docker image prune -f"
+      - name: Check that the site answers
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+        run: |
+          for i in $(seq 1 20); do
+            curl -fsS "https://$HOST/api/health" && exit 0
+            sleep 5
+          done
+          exit 1

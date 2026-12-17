@@ -1,0 +1,5 @@
+# Caddy obtains and renews the HTTPS certificate for this name on its own.
+{$ARENA_DOMAIN} {
+	encode gzip
+	reverse_proxy backend:8080
+}

@@ -9,7 +9,8 @@ public record ArenaProperties(
         int maxActionsPerTurn,
         int maxRejectedPerTurn,
         int rankedMinBots,
+        int rankedMaxWaitSeconds,
         long lobbyWaitMs,
         int pingSeconds,
-        String devKeys) {
+        String botKeys) {
 }

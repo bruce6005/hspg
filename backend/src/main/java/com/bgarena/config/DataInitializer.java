@@ -7,7 +7,10 @@ import org.springframework.stereotype.Component;
 
 import com.bgarena.modules.auth.service.BotService;
 
-/** Registers the development keys from arena.dev-keys ("name:key,name:key"). */
+/**
+ * Registers bot keys from arena.bot-keys ("name:key,name:key"), which comes from the environment
+ * and never from this repository. Listing a name again with a new key replaces its key.
+ */
 @Component
 public class DataInitializer implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
@@ -21,7 +24,7 @@ public class DataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        String keys = props.devKeys();
+        String keys = props.botKeys();
         if (keys == null || keys.isBlank()) {
             return;
         }
@@ -29,7 +32,7 @@ public class DataInitializer implements CommandLineRunner {
             String[] nk = pair.trim().split(":", 2);
             if (nk.length == 2 && !nk[0].isBlank() && !nk[1].isBlank()) {
                 bots.register(nk[0].trim(), nk[1].trim());
-                log.info("development key registered for bot '{}'", nk[0].trim());
+                log.info("key registered for bot '{}'", nk[0].trim());
             }
         }
     }

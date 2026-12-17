@@ -74,3 +74,9 @@ docker run --rm --user root bg-arena-engine:local sh -c "pip install -q pytest h
 ```
 
 推上 GitHub 後 `.github/workflows/ci.yaml` 會建置引擎映像並在映像裡跑測試、編譯後端；`main` 分支通過後把兩個映像推到 GitHub 容器倉庫（ghcr.io）。
+
+## 部署
+
+見 `deploy/README.md`：正式環境用 CI 發佈的映像，前面放 Caddy 自動處理 HTTPS。bot 金鑰由環境變數 `ARENA_BOT_KEYS` 提供，不放進倉庫；`.env.example` 裡的 `dev-key-*` 只供本機測試。
+
+排名模式下，bot 等滿 30 秒仍湊不到第二個 bot 時，會直接和內建 bot 開桌（這種對局不計入預設排行榜）。
