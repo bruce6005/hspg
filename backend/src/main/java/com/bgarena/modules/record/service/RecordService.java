@@ -1,0 +1,106 @@
+package com.bgarena.modules.record.service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.bgarena.modules.record.dto.Dtos.GameRow;
+import com.bgarena.modules.record.dto.Dtos.LeaderboardRow;
+import com.bgarena.modules.record.dto.Dtos.SeatRow;
+import com.bgarena.modules.record.model.GameRecord;
+import com.bgarena.modules.record.model.SeatRecord;
+import com.bgarena.modules.record.repository.GameRecordRepository;
+import com.bgarena.modules.record.repository.SeatRecordRepository;
+
+@Service
+public class RecordService {
+    public record SeatResult(int seat, String bot, int placement, String hero, String heroZh, int timeouts,
+            int takenOverRounds) {
+    }
+
+    private final GameRecordRepository games;
+    private final SeatRecordRepository seats;
+
+    public RecordService(GameRecordRepository games, SeatRecordRepository seats) {
+        this.games = games;
+        this.seats = seats;
+    }
+
+    @Transactional
+    public long save(String tableId, String mode, long seed, Instant startedAt, Instant endedAt, int turns,
+            String actionLog, List<SeatResult> results) {
+        int botSeats = (int) results.stream().filter(r -> r.bot() != null).count();
+        GameRecord g = new GameRecord(tableId, mode, seed, startedAt, endedAt, turns, botSeats, actionLog);
+        for (SeatResult r : results) {
+            g.getSeats().add(new SeatRecord(g, r.seat(), r.bot(), r.placement(), r.hero(), r.heroZh(), r.timeouts(),
+                    r.takenOverRounds()));
+        }
+        return games.save(g).getId();
+    }
+
+    /** One row per bot over the games that had at least minBots connected bots. */
+    @Transactional(readOnly = true)
+    public List<LeaderboardRow> leaderboard(int minBots) {
+        Map<String, List<Integer>> places = new TreeMap<>();
+        Map<String, int[]> faults = new TreeMap<>();
+        for (SeatRecord s : seats.findBotSeats(minBots)) {
+            places.computeIfAbsent(s.getBot(), k -> new ArrayList<>()).add(s.getPlacement());
+            int[] f = faults.computeIfAbsent(s.getBot(), k -> new int[2]);
+            f[0] += s.getTimeouts();
+            f[1] += s.getTakenOverRounds();
+        }
+        List<LeaderboardRow> rows = new ArrayList<>();
+        places.forEach((bot, list) -> rows.add(row(bot, list, faults.get(bot)[0], faults.get(bot)[1])));
+        rows.sort(Comparator.comparingDouble(LeaderboardRow::avgPlacement));
+        return rows;
+    }
+
+    public static LeaderboardRow row(String bot, List<Integer> placements, int timeouts, int takenOverRounds) {
+        int n = placements.size();
+        int[] p = placements.stream().mapToInt(Integer::intValue).sorted().toArray();
+        double sum = 0;
+        int first = 0;
+        int top4 = 0;
+        for (int v : p) {
+            sum += v;
+            first += v == 1 ? 1 : 0;
+            top4 += v <= 4 ? 1 : 0;
+        }
+        double median = n % 2 == 1 ? p[n / 2] : (p[n / 2 - 1] + p[n / 2]) / 2.0;
+        return new LeaderboardRow(bot, n, sum / n, median, (double) first / n, (double) top4 / n, timeouts,
+                takenOverRounds);
+    }
+
+    @Transactional(readOnly = true)
+    public List<GameRow> recent(int limit) {
+        return games.findAllByOrderByIdDesc(PageRequest.of(0, Math.max(1, Math.min(limit, 200)))).stream()
+                .map(RecordService::toRow).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<GameRow> game(long id) {
+        return games.findById(id).map(RecordService::toRow);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> actionLog(long id) {
+        return games.findById(id).map(g -> "{\"seed\":" + g.getSeed() + ",\"log\":" + g.getActionLog() + "}");
+    }
+
+    private static GameRow toRow(GameRecord g) {
+        List<SeatRow> rows = g.getSeats().stream().map(s -> new SeatRow(s.getSeat(), s.getBot(), s.getPlacement(),
+                s.getHero(), s.getHeroZh(), s.getTimeouts(), s.getTakenOverRounds())).toList();
+        return new GameRow(g.getId(), g.getTableId(), g.getMode(), g.getSeed(), g.getStartedAt(), g.getEndedAt(),
+                Duration.between(g.getStartedAt(), g.getEndedAt()).toMillis() / 1000.0, g.getTurns(), g.getBotSeats(),
+                rows);
+    }
+}

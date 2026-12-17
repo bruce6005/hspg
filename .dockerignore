@@ -1,0 +1,8 @@
+.git
+.venv
+data
+backend
+bots
+**/__pycache__
+**/.pytest_cache
+wheels/*win*.whl

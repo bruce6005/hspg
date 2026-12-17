@@ -1,0 +1,29 @@
+# Local or single-machine deployment: docker compose up --build
+services:
+  engine:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+    image: ${ENGINE_IMAGE:-bg-arena-engine:local}
+    restart: unless-stopped
+    expose:
+      - "8090"
+
+  backend:
+    build: ./backend
+    image: ${BACKEND_IMAGE:-bg-arena-backend:local}
+    restart: unless-stopped
+    depends_on:
+      - engine
+    environment:
+      ARENA_ENGINE_URL: http://engine:8090
+      ARENA_DEV_KEYS: ${ARENA_DEV_KEYS:-}
+      ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
+    ports:
+      - "${ARENA_PORT:-8080}:8080"
+    volumes:
+      - arena_data:/data
+
+volumes:
+  arena_data:
