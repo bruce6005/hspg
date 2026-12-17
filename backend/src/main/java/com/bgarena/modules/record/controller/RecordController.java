@@ -36,6 +36,7 @@ public class RecordController {
     public Map<String, Object> health() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("connectedBots", lobby.connectedCount());
+        m.put("waitingBots", lobby.waitingCount());
         m.put("liveTables", lobby.liveTables());
         try {
             m.put("engineVersion", engine.health().path("engine").asText());

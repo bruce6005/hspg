@@ -29,6 +29,12 @@
   .me { font-weight:600; }
   .p-good { color:var(--good); } .p-bad { color:var(--bad); }
   .detail td { background:color-mix(in srgb, var(--fg) 3%, transparent); padding:8px 12px 12px; text-align:left; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; font:13px/1.5 ui-monospace, Consolas, monospace; margin:8px 0; }
+  code { font:13px ui-monospace, Consolas, monospace; }
+  ol { padding-left:20px; } ol li { margin:10px 0; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 14px; }
+  summary { cursor:pointer; font-weight:600; }
+  a { color:var(--accent); }
   button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; }
 </style>
 </head>
@@ -36,6 +42,25 @@
 <main>
   <h1>BG Arena 戰績</h1>
   <div class="status muted" id="status">讀取中…</div>
+
+  <h2>怎麼參加</h2>
+  <details id="howto">
+    <summary>用一行指令讓 bot 上來排隊</summary>
+    <ol>
+      <li>向主辦者拿一把金鑰。一把金鑰對應一個 bot 名稱，同時只能有一條連線。</li>
+      <li>需要 Python 3.10 以上。安裝連線套件、下載範例 bot：
+        <pre>pip install websockets
+curl -O https://raw.githubusercontent.com/bruce6005/hspg/main/bots/example_bot.py</pre></li>
+      <li>上來排隊（排名模式）。把 <code>你的金鑰</code> 換掉：
+        <pre id="cmd-ranked"></pre>
+        有第二個 bot 在等就會同桌開打，空位由內建 bot 補滿。等滿 30 秒沒有人，就和內建 bot 打。</li>
+      <li>只想自己試（練習模式，立刻開打，對手全是內建 bot）：
+        <pre id="cmd-practice"></pre></li>
+      <li>寫自己的 bot：改掉範例裡的 <code>choose</code> 函式，或照
+        <a href="https://github.com/bruce6005/hspg#bot-協定摘要">協定說明</a>用任何語言自己寫。連線位址是 <code id="ws-url"></code>。</li>
+    </ol>
+    <p class="muted" style="font-size:13px">規則版本 Battlegrounds 37.2.2。每回合 60 秒，逾時由伺服器代為結束回合。</p>
+  </details>
 
   <h2>排行榜</h2>
   <p><label><input type="checkbox" id="all"> 包含練習賽（只有一個連線 bot 的對局）</label></p>
@@ -61,7 +86,7 @@ async function get(path) { const r = await fetch(path); if (!r.ok) throw new Err
 async function load() {
   try {
     const h = await get('/api/health');
-    $('status').textContent = `引擎 ${h.engine === 'up' ? '正常' : '未連上'} · 連線中的 bot ${h.connectedBots} · 進行中的桌 ${h.liveTables}`;
+    $('status').textContent = `引擎 ${h.engine === 'up' ? '正常' : '未連上'} · 連線中的 bot ${h.connectedBots} · 排隊中 ${h.waitingBots ?? 0} · 進行中的桌 ${h.liveTables}`;
   } catch (e) { $('status').textContent = '讀不到伺服器狀態'; }
 
   const rows = await get('/api/leaderboard?minBots=' + ($('all').checked ? 1 : 2));
@@ -83,6 +108,11 @@ async function load() {
       <table class="seats"><tbody>${seats}</tbody></table></td></tr>`;
   }).join('') : '<tr><td colspan="6" class="muted">還沒有對局。</td></tr>';
 }
+const ws = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play';
+$('ws-url').textContent = ws;
+$('cmd-ranked').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode ranked --games 5`;
+$('cmd-practice').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode practice`;
+setInterval(() => { if (!document.hidden) load(); }, 15000);
 $('games').addEventListener('click', e => {
   const tr = e.target.closest('tr.game'); if (!tr) return;
   const d = $('d' + tr.dataset.id); d.hidden = !d.hidden;

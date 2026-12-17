@@ -183,6 +183,8 @@ public class Lobby {
 
     public int connectedCount() { return conns.size(); }
 
+    public synchronized int waitingCount() { return waiting.size(); }
+
     public long liveTables() { return seated.values().stream().distinct().count(); }
 
     private void heartbeat() {
