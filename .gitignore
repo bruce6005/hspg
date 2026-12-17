@@ -16,5 +16,5 @@ data/
 .idea/
 .DS_Store
 
-# Windows build of the engine; the image uses the manylinux one
-wheels/*win*.whl
+# simulator builds; the image compiles its own from source
+wheels/*.whl

@@ -3,6 +3,6 @@
 data
 backend
 bots
+wheels
 **/__pycache__
 **/.pytest_cache
-wheels/*win*.whl
