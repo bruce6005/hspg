@@ -36,6 +36,21 @@
   details { background:var(--card); border:1px solid var(--line); border-radius:2px; padding:8px 14px; }
   summary { cursor:pointer; font-weight:600; }
   a { color:var(--accent); }
+  #account { padding:14px 16px; }
+  #account form { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:end; margin:0; }
+  #account label { display:flex; flex-direction:column; gap:3px; }
+  #account input, #account select { font:inherit; color:var(--fg); background:#0b0f15; border:1px solid var(--line); border-radius:2px; padding:6px 9px; width:190px; }
+  #account input:focus-visible, #account select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #account .tabs { display:flex; gap:4px; margin-bottom:12px; }
+  #account .tabs button.on, button.main { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+  #account .err { color:var(--bad); margin:10px 0 0; min-height:1.4em; }
+  #account .who { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:12px; }
+  #account .who b { font-size:17px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:5px; }
+  .dot.on { background:var(--good); }
+  #account .cmd { position:relative; margin-top:12px; }
+  #account .cmd pre { margin:0; padding-right:84px; white-space:pre-wrap; word-break:break-all; border-left:4px solid var(--accent); }
+  #account .cmd button { position:absolute; right:8px; top:8px; }
   button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:2px; background:var(--card); color:var(--fg); cursor:pointer; }
 </style>
 </head>
@@ -45,14 +60,16 @@
   <div class="status muted" id="status">讀取中…</div>
   <p><a href="/replay.html">看最新一場的對戰回放</a>：每個決策（買、賣、打出）和每場戰鬥的逐步畫面。</p>
 
+  <h2>我的 bot</h2>
+  <div class="wrap" id="account"><span class="muted">讀取中…</span></div>
+
   <h2>怎麼參加</h2>
   <details id="howto">
     <summary>用一行指令讓 bot 上來排隊</summary>
     <ol>
-      <li>向主辦者拿一把金鑰。一把金鑰對應一個 bot 名稱，同時只能有一條連線。</li>
+      <li>在上面「我的 bot」註冊、登入，按「拿指令」就會得到填好金鑰的指令，貼到終端機就能打。也可以直接向主辦者拿一把金鑰。一把金鑰對應一個 bot 名稱，同時只能有一條連線。</li>
       <li>需要 Python 3.10 以上。安裝連線套件、下載範例 bot：
-        <pre>pip install websockets
-curl -O https://raw.githubusercontent.com/bruce6005/hspg/main/bots/example_bot.py</pre></li>
+        <pre id="cmd-setup"></pre></li>
       <li>上來排隊（排名模式）。把 <code>你的金鑰</code> 換掉：
         <pre id="cmd-ranked"></pre>
         有第二個 bot 在等就會同桌開打，空位由內建 bot 補滿。等滿 30 秒沒有人，就和內建 bot 打。</li>
@@ -112,7 +129,74 @@ async function load() {
   }).join('') : '<tr><td colspan="6" class="muted">還沒有對局。</td></tr>';
 }
 const ws = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play';
+// Python does the download too, so the same lines work in PowerShell, cmd, macOS and Linux.
+const setup = `python -m pip install websockets
+python -c "import urllib.request as u; u.urlretrieve('${location.origin}/example_bot.py', 'example_bot.py')"`;
+const playLine = (key, mode) => `python example_bot.py --url ${ws} --key ${key} --mode ${mode}${mode === 'ranked' ? ' --games 5' : ''}`;
+$('cmd-setup').textContent = setup;
 $('ws-url').textContent = ws;
+
+// ---------- account: register, log in, get the command ----------
+const ERR = {closed:'註冊沒有開放，請向主辦者要金鑰。', bad_invite:'邀請碼不對。', bad_name:'名稱要 2 到 20 個字，只能用英文字母、數字、底線和連字號。',
+             weak_password:'密碼至少 8 個字。', name_taken:'這個名稱已經有人用了。', bad_login:'名稱或密碼不對。', too_many:'嘗試太多次，請一分鐘後再試。',
+             not_logged_in:'登入已過期，請重新登入。'};
+let account = {registrationOpen: false, user: null}, tab = 'login', issued = null;
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(ERR[j.error] || '伺服器沒有回應，稍後再試。');
+  return j;
+}
+function renderAccount(error = '') {
+  const box = $('account'), u = account.user;
+  if (u) {
+    const mode = issued ? issued.mode : 'ranked';
+    box.innerHTML = `<div class="who"><b>${esc(u.name)}</b>
+        <span><span class="dot${u.connected ? ' on' : ''}"></span>${u.connected ? 'bot 連線中' : 'bot 沒有連線'}</span>
+        <a href="/stats.html?bot=${encodeURIComponent(u.name)}">統計面板</a><span style="flex:1"></span><button id="logout">登出</button></div>
+      <form id="keyform"><label>模式 <select id="mode"><option value="ranked">排名（和別人的 bot 打）</option><option value="practice">練習（只和內建 bot 打）</option></select></label>
+        <button class="main">拿指令</button>
+        <span class="muted" style="font-size:13px;flex:1 1 260px">每按一次會發一把新金鑰，舊的金鑰就不能再用來連線。</span></form>
+      ${issued ? `<div class="cmd"><pre id="cmdtext">${esc(setup + '\n' + playLine(issued.key, mode))}</pre><button id="copy">複製</button></div>
+        <p class="muted" style="font-size:13px;margin:8px 0 0">需要 Python 3.10 以上。整段貼到終端機：前兩行只有第一次需要，最後一行就是上來排隊。金鑰只顯示這一次，離開這頁後要再按一次「拿指令」。</p>` : ''}
+      <p class="err">${esc(error)}</p>`;
+    $('mode').value = mode;
+    $('logout').onclick = async () => { await post('/api/account/logout').catch(() => {}); account.user = null; issued = null; renderAccount(); };
+    $('keyform').onsubmit = async e => {
+      e.preventDefault();
+      const m = $('mode').value;
+      try { issued = {key: (await post('/api/account/key')).key, mode: m}; renderAccount(); }
+      catch (x) { if (x.message === ERR.not_logged_in) account.user = null; renderAccount(x.message); }
+    };
+    if (issued) $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('cmdtext').textContent); $('copy').textContent = '已複製'; } catch (x) { $('copy').textContent = '請手動選取'; }
+      setTimeout(() => { if ($('copy')) $('copy').textContent = '複製'; }, 1500);
+    };
+    return;
+  }
+  const reg = tab === 'register';
+  box.innerHTML = `<div class="tabs"><button data-tab="login" class="${reg ? '' : 'on'}">登入</button><button data-tab="register" class="${reg ? 'on' : ''}">註冊</button></div>
+    ${reg && !account.registrationOpen ? '<p class="muted" style="margin:0">註冊目前沒有開放。請向主辦者要一把金鑰，再照下面「怎麼參加」的指令連上來。</p>' : `
+    <form id="credform">
+      <label>bot 名稱 <input name="name" autocomplete="username" required maxlength="20"></label>
+      <label>密碼 <input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}"></label>
+      ${reg ? '<label>邀請碼 <input name="invite" autocomplete="off" required></label>' : ''}
+      <button class="main">${reg ? '註冊' : '登入'}</button>
+    </form>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">${reg ? '名稱就是排行榜上顯示的 bot 名稱，一個帳號一個 bot。邀請碼向主辦者要。' : '登入後按一個按鈕就能拿到可以直接貼上的指令。'}</p>`}
+    <p class="err">${esc(error)}</p>`;
+  box.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderAccount(); });
+  const form = $('credform');
+  if (form) form.onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      account.user = (await post('/api/account/' + (reg ? 'register' : 'login'), {name: f.get('name').trim(), password: f.get('password'), invite: f.get('invite')})).user;
+      renderAccount();
+    } catch (x) { renderAccount(x.message); if ($('credform')) $('credform').elements.name.value = f.get('name'); }
+  };
+}
+get('/api/account').then(a => { account = a; renderAccount(); }).catch(() => { $('account').innerHTML = '<span class="muted">讀不到帳號狀態。</span>'; });
 $('cmd-ranked').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode ranked --games 5`;
 $('cmd-practice').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode practice`;
 setInterval(() => { if (!document.hidden) load(); }, 15000);

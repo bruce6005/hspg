@@ -18,6 +18,7 @@ services:
     environment:
       ARENA_ENGINE_URL: http://engine:8090
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
+      ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
       SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
     ports:

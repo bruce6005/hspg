@@ -17,13 +17,21 @@ box "雲端主機" #F4F6FA
   database "資料庫\nH2 (SQL)" as DB
 end box
 
-== 1. 拿金鑰（現在只能靠主辦者，沒有註冊）==
-Admin -> BE : 改主機的 ARENA_BOT_KEYS 後重啟
-BE -> DB : 存 bot 名稱 + 金鑰雜湊
-Admin --> User : 私下把金鑰傳給作者
+== 1. 註冊、登入、拿指令 ==
+Admin --> User : 私下給邀請碼（主機的 ARENA_INVITE_CODE）
+User -> Web : 在戰績頁註冊或登入
+Web -> BE : POST /api/account/register 或 /login
+BE -> DB : 存帳號（密碼雜湊）和 session
+BE --> Web : Set-Cookie arena_session
+User -> Web : 按「拿指令」
+Web -> BE : POST /api/account/key
+BE -> DB : 換成新金鑰的雜湊
+BE --> Web : 金鑰（只顯示這一次）
+Web --> User : 三行指令，已填好網址和金鑰
+note over Admin, User : 另一條路：主辦者改 ARENA_BOT_KEYS 直接發金鑰
 
-== 2. 上來排隊（一行指令）==
-User -> Bot : python example_bot.py ~--key 金鑰 ~--mode ranked
+== 2. 上來排隊（把指令貼到終端機）==
+User -> Bot : 下載 /example_bot.py 並執行
 Bot -> BE : 開 WebSocket /play
 Bot -> BE : hello {key}
 BE -> DB : 比對金鑰雜湊

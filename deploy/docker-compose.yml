@@ -29,7 +29,9 @@ services:
       - engine
     environment:
       ARENA_ENGINE_URL: http://engine:8090
-      ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:?set ARENA_BOT_KEYS in .env}
+      # Either may be empty, but with both empty nobody can ever connect a bot.
+      ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
+      ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
       SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
       # Keep the JVM small enough for a 1 GB machine.

@@ -69,6 +69,27 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 每則 `state` 都是完整局面。斷線後用同一把金鑰重連，伺服器會直接送出當前的 `state`。
 
+## 帳號與金鑰
+
+戰績頁上有「我的 bot」：註冊、登入之後按「拿指令」，就會得到一段填好金鑰的指令，貼到終端機就能上來排隊。範例 bot 由網站自己提供（`/example_bot.py`），使用者不需要碰 GitHub。
+
+- 註冊要邀請碼，由環境變數 `ARENA_INVITE_CODE` 設定；沒設定就不開放註冊。
+- 一個帳號就是一個 bot 名稱（2 到 20 個英數字、底線、連字號），存在 `bots` 表。密碼以 PBKDF2 雜湊儲存，金鑰只存雜湊。
+- 登入狀態放在 `arena_session` cookie（HttpOnly、SameSite=Lax，HTTPS 下加 Secure），對應 `sessions` 表，30 天到期，後端重啟不會登出。
+- 每按一次「拿指令」會發一把新金鑰，舊的就不能再用來連線。金鑰只顯示那一次。
+- `ARENA_BOT_KEYS` 仍然可用，適合主辦者直接發金鑰；這樣建立的 bot 沒有密碼，不能登入網站。
+- 目前沒有忘記密碼和刪除帳號的功能，要主辦者直接改資料庫。
+
+| API | 用途 |
+|---|---|
+| `GET /api/account` | 是否開放註冊、目前登入的是誰、bot 是否連線中 |
+| `POST /api/account/register` | `{name, password, invite}`，成功就直接登入 |
+| `POST /api/account/login` | `{name, password}` |
+| `POST /api/account/logout` | 登出 |
+| `POST /api/account/key` | 發一把新金鑰（要先登入） |
+
+這些 POST 都要 `Content-Type: application/json`。註冊和登入合計每分鐘最多 30 次嘗試。
+
 ## 回放頁
 
 `/replay.html` 不帶參數時顯示最新打完的一場；`?game=<編號>&seat=<席位>&turn=<回合>` 指到特定畫面，頁面上的「複製連結」會帶上這三個參數。看回放不需要金鑰。
