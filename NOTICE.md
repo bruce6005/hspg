@@ -6,3 +6,7 @@
 - Hearthstone and Battlegrounds card names, text and data belong to Blizzard Entertainment.
   They are used here for non-commercial research only. This project contains no card art and
   is not affiliated with or endorsed by Blizzard.
+- The replay page shows card pictures that the visitor's browser loads directly from
+  HearthstoneJSON (art.hearthstonejson.com) by card id. Those pictures belong to Blizzard
+  Entertainment; none are stored in or served from this repository. The page has a switch
+  that turns them off.

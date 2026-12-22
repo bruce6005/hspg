@@ -266,6 +266,11 @@ public class Table implements Runnable {
                 full.get("log").toString(), results);
         log.info("table {} finished: record={} turns={} placements={}", tableId, id, st.get("turn").asInt(),
                 st.get("placements"));
+        try {
+            records.summary(id); // computed now so the statistics page does not have to wait for it
+        } catch (RuntimeException e) {
+            log.warn("table {}: summary of record {} not computed yet: {}", tableId, id, e.getMessage());
+        }
     }
 
     private void abort(String reason) {

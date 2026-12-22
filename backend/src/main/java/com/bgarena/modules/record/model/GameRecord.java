@@ -49,6 +49,13 @@ public class GameRecord {
     @Column(nullable = false)
     private String actionLog;
 
+    /**
+     * What the engine's /replay/summary answered for this game, kept so it is computed once.
+     * Null until first asked for.
+     */
+    @Lob
+    private String summary;
+
     @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("seat")
     private List<SeatRecord> seats = new ArrayList<>();
@@ -77,5 +84,6 @@ public class GameRecord {
     public int getTurns() { return turns; }
     public int getBotSeats() { return botSeats; }
     public String getActionLog() { return actionLog; }
+    public String getSummary() { return summary; }
     public List<SeatRecord> getSeats() { return seats; }
 }

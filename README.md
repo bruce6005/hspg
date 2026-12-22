@@ -4,14 +4,14 @@
 
 目前的規則版本：Battlegrounds 37.2.2，來源是 MCG-NJU/AutoTavern 的 5 號 PR（尚未合併），在 `engine/Dockerfile` 以提交編號固定。要換版本只要改那兩個 `ARG`。
 
-卡牌資料屬於 Blizzard，僅供非商業研究使用；本專案不含卡圖。
+卡牌資料屬於 Blizzard，僅供非商業研究使用；本專案不含卡圖。回放頁的卡圖是瀏覽器依卡牌編號直接向 HearthstoneJSON 讀取的，可以在頁面上關掉。
 
 ## 結構
 
 | 資料夾 | 內容 |
 |---|---|
-| `backend/` | Spring Boot 後端：bot 的 WebSocket 入口 `/play`、配桌、回合計時、紀錄、查詢 API `/api/*`、戰績頁 `/` |
-| `engine/` | Python 引擎服務：把 taverngym 包成內部 HTTP API，只給後端呼叫 |
+| `backend/` | Spring Boot 後端：bot 的 WebSocket 入口 `/play`、配桌、回合計時、紀錄、查詢 API `/api/*`、戰績頁 `/`、回放頁 `/replay.html`、統計面板 `/stats.html` |
+| `engine/` | Python 引擎服務：把 taverngym 包成內部 HTTP API，只給後端呼叫；也負責把一場對局重算成回放資料 |
 | `bots/` | 範例 bot |
 
 後端的建置檔、Dockerfile、模組分層（`modules/<名稱>/{controller,service,model,repository,dto}`）沿用 2026_nycu_cloudNative 專案。
@@ -27,6 +27,8 @@ python bots/example_bot.py --key dev-key-alice --mode practice
 ```
 
 戰績頁：http://127.0.0.1:8080/
+
+回放頁：http://127.0.0.1:8080/replay.html（不帶參數就是最新的一場）
 
 ### 不用 Docker
 
@@ -66,6 +68,32 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 | 雙向 | `ping` / `pong` | 心跳 |
 
 每則 `state` 都是完整局面。斷線後用同一把金鑰重連，伺服器會直接送出當前的 `state`。
+
+## 回放頁
+
+`/replay.html` 不帶參數時顯示最新打完的一場；`?game=<編號>&seat=<席位>&turn=<回合>` 指到特定畫面，頁面上的「複製連結」會帶上這三個參數。看回放不需要金鑰。
+
+- 招募階段：一個動作一步，標出買進、賣出、打出、選擇的是哪張牌，以及動作前後的酒館、場面、手牌。
+- 戰鬥階段：一次出手一格，箭頭從出手的隨從指向目標（藍色是這個席位，紅色是對手），接著顯示傷害、聖盾破掉、死亡和新召喚的隨從。
+- 右側可以切換到八個席位裡任何一個的視角。
+
+資料來自 `GET /api/games/{編號}/replay?seat=<席位>`：後端把存下來的種子和動作紀錄交給引擎的 `POST /replay/seats/{席位}` 重算一遍。一場約需一到三秒，算過的會留在記憶體裡。規則版本換掉之後，舊版本打的對局重算不出來，頁面會直接說明。
+
+對局要打完才看得到，進行中的桌還不能觀戰。
+
+## 統計面板
+
+`/stats.html?bot=<名稱>`（戰績頁點 bot 名稱就會進來）把一個 bot 最近的對局加總起來看：
+
+- 檯面體質：進戰鬥時場上隨從的攻擊力加生命值，逐回合和「遇到的對手」「全桌平均」比。
+- 跟對手的差異：體質領先或落後對手幾成。
+- 升級節奏：逐回合的酒館等級，以及平均在第幾回合升到各級。
+- 血量曲線。
+- 成長軌跡：模擬器累計的各種加成（鮮血寶石、不死族攻擊力、野獸…），各自一張圖。一場裡的最高值達到頁面上的門檻，那一場才算進那條軌跡；沒有任何一場達門檻的軌跡不畫，只列出名稱。
+
+某一回合只有不到兩成的場次打得到時，那一回合不畫。
+
+資料來自 `GET /api/bots/{名稱}/games`。每場的逐回合摘要由引擎的 `POST /replay/summary` 算出，對局結束時算一次並存在 `games.summary` 欄位；在這之前打的對局會在第一次打開面板時補算（一次最多五場，其餘下次補）。
 
 ## 測試與 CI
 

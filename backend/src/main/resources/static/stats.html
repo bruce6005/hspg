@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BG Arena 統計面板</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* same broadcast look as the replay page */
+    --bg:#090c11; --panel:#10151d; --panel2:#18202b; --line:#263142; --grid:#1c2532; --fg:#eef1f5; --muted:#8c98a8;
+    --gold:#f5b83d; --accent:#f5b83d; --good:#3ecf8e; --bad:#ff5a5f; --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888;   /* categorical slots 1-3, dark steps: me, opponent, table */
+    --pos:#338ced; --neg:#eb6263; --mid:#6b7684;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, "Microsoft JhengHei", sans-serif; }
+  a { color:var(--accent); }
+  select, input { font:inherit; color:var(--fg); background:var(--panel2); border:1px solid var(--line); border-radius:2px; padding:5px 8px; }
+  input[type=checkbox] { accent-color:var(--gold); }
+  input[type=number] { width:74px; }
+  select:focus-visible, input:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  header { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:9px 18px; background:#05070a; border-bottom:2px solid var(--gold); }
+  header h1 { font:700 19px/1 var(--num); letter-spacing:.06em; margin:0; text-transform:uppercase; }
+  header h1 span { color:#111; background:var(--gold); padding:3px 12px 3px 8px; margin-left:8px; font-size:13px; letter-spacing:.12em; clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%); }
+  header .grow { flex:1; }
+  .muted { color:var(--muted); }
+  main { max-width:1280px; margin:0 auto; padding:12px 16px 40px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin-bottom:12px; }
+  .filters label { color:var(--muted); font-size:13px; display:flex; gap:6px; align-items:center; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--gold); padding:9px 12px; }
+  .tile .k { font:700 11px/1.4 var(--num); letter-spacing:.12em; color:var(--muted); }
+  .tile .v { font:700 30px/1.15 var(--num); font-variant-numeric:tabular-nums; }
+  .tile .s { font-size:12px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap:12px; }
+  .grid.small { grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-top:2px solid #334156; padding:12px 14px; min-width:0; }
+  .panel h2 { display:inline-block; font:700 13px/1 var(--num); letter-spacing:.12em; color:#111; background:var(--gold); margin:-12px 0 8px -14px; padding:5px 18px 5px 14px;
+              clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%); }
+  .panel .note { font-size:12px; color:var(--muted); margin:0 0 8px; }
+  h3.section { font:700 15px/1.3 var(--num); letter-spacing:.1em; margin:24px 0 4px; padding-left:10px; border-left:4px solid var(--gold); }
+  p.section { font-size:13px; color:var(--muted); margin:0 0 10px; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; margin-bottom:4px; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart text { fill:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; font-family:var(--num); }
+  .chart text.end { fill:var(--fg); font-size:12px; }
+  .chart .gridline { stroke:var(--grid); stroke-width:1; }
+  .chart .axis { stroke:var(--line); stroke-width:1; }
+  .chart .cross { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; }
+  .tip { position:absolute; pointer-events:none; background:#05070a; border:1px solid var(--line); border-left:3px solid var(--gold); padding:6px 9px; font-size:12px; white-space:nowrap; z-index:5;
+         box-shadow:0 6px 18px rgba(0,0,0,.5); font-variant-numeric:tabular-nums; }
+  .tip b { font-weight:600; }
+  .tip i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .tip .n { color:var(--muted); }
+  details { margin-top:6px; font-size:12px; }
+  details summary { cursor:pointer; color:var(--muted); }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:12px; margin-top:6px; }
+  th, td { padding:4px 8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  .p-good { color:var(--good); } .p-bad { color:var(--bad); }
+  #msg { padding:40px 16px; text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>BG Arena<span>統計面板</span></h1>
+  <select id="bot" aria-label="選擇 bot"></select>
+  <span class="grow"></span>
+  <a href="/replay.html">最新回放</a>
+  <a href="/">戰績頁</a>
+</header>
+<main>
+  <div class="filters">
+    <label>範圍 <select id="scope">
+      <option value="all">全部對局</option>
+      <option value="multi">只算有兩個以上連線 bot 的對局</option>
+      <option value="ranked">只算排名模式</option>
+    </select></label>
+    <label>最近 <select id="limit"><option>30</option><option>50</option><option>100</option></select> 場</label>
+    <label title="成長軌跡（寶石、不死族…）在一場裡的最高值沒到這個數字，那一場就不算進該軌跡">成長軌跡門檻
+      <input type="number" id="threshold" min="1" step="1" value="5"></label>
+    <label><input type="checkbox" id="log"> 體質用對數刻度</label>
+  </div>
+  <div id="msg">讀取中…</div>
+  <div id="body" hidden>
+    <div class="tiles" id="tiles"></div>
+    <div class="grid">
+      <div class="panel"><h2>檯面體質</h2><p class="note">進戰鬥時場上所有隨從的攻擊力加生命值，各回合的平均。</p><div id="c-board"></div></div>
+      <div class="panel"><h2>跟對手的差異</h2><p class="note">（我的體質 − 對手體質）÷ 對手體質，各回合的平均。往上是領先，往下是落後。</p><div id="c-diff"></div></div>
+      <div class="panel"><h2>升級節奏</h2><p class="note">各回合結束時的酒館等級平均。</p><div id="c-tier"></div><div class="scroll" id="t-tier"></div></div>
+      <div class="panel"><h2>血量</h2><p class="note">各回合戰鬥後的血量加護甲平均，只算還沒出局的場次。</p><div id="c-health"></div></div>
+    </div>
+
+    <h3 class="section">成長軌跡</h3>
+    <p class="section" id="tracknote"></p>
+    <div class="grid small" id="tracks"></div>
+
+    <h3 class="section">納入統計的對局</h3>
+    <div class="panel scroll"><table>
+      <thead><tr><th>對局</th><th>模式</th><th>英雄</th><th>名次</th><th>回合</th><th>戰鬥 勝/平/負</th><th>最後體質</th><th>最高酒館</th><th>結束時間</th></tr></thead>
+      <tbody id="games"></tbody>
+    </table></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SEATS = 8;
+// What the simulator calls each running bonus. A group adds up its _atk / _hp / _bonus counters.
+const TRACK = {gem:'鮮血寶石加成', undead:'不死族攻擊加成', beast:'野獸加成', beetle:'甲蟲加成', knight:'永恆騎士加成',
+               elem_give:'元素給予加成', tavern_elemental:'酒館元素加成', tavern:'酒館隨從加成', tavern_low:'低階酒館隨從加成',
+               spell:'法術加成', volumizer:'增幅加成', lobster:'龍蝦加成', baller:'火球手加成', tavern_trinket:'飾品酒館加成'};
+let all = [];   // the bot's games as the server sent them
+
+async function get(path) { const r = await fetch(path); if (!r.ok) throw new Error(path + ' ' + r.status); return r.json(); }
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const fmt = (v, d = 1) => v == null ? '–' : Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : (+v.toFixed(d)).toLocaleString();
+const pct = v => v == null ? '–' : (v * 100).toFixed(0) + '%';
+const body = r => r.atk + r.hp;
+const trackGroups = tracks => {
+  const out = {};
+  for (const [k, v] of Object.entries(tracks || {})) { const g = k.replace(/_(atk|hp|bonus)$/, ''); out[g] = (out[g] || 0) + v; }
+  return out;
+};
+
+// ---------- one game from this bot's side ----------
+function digest(g) {
+  const turns = g.summary.turns;
+  const mine = turns.map(t => t.seats[g.seat]);           // null once knocked out
+  const table = key => turns.map(t => mean(t.seats.filter(Boolean).map(key)));
+  const peaks = {};
+  const series = mine.map(r => r ? trackGroups(r.tracks) : null);
+  for (const s of series) if (s) for (const [k, v] of Object.entries(s)) peaks[k] = Math.max(peaks[k] || 0, v);
+  const fights = mine.filter(Boolean);
+  return {g, mine, series, peaks,
+          tableBody: table(body), tableTier: table(r => r.tier), tableHealth: table(r => Math.max(0, r.health) + (r.armor || 0)),
+          win: fights.filter(r => r.result === 'win').length, tie: fights.filter(r => r.result === 'tie').length,
+          loss: fights.filter(r => r.result === 'loss').length, last: fights[fights.length - 1]};
+}
+// Average of f(digest, turnIndex) over the games that have a value there, with how many did.
+function byTurn(ds, n, f) {
+  const vals = [], counts = [];
+  for (let i = 0; i < n; i++) { const a = ds.map(d => f(d, i)).filter(v => v != null); vals.push(mean(a)); counts.push(a.length); }
+  return {vals, counts};
+}
+
+// ---------- charts ----------
+function niceTicks(max, n = 4) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const out = []; for (let v = 0; v <= max + step * 0.999; v += step) out.push(+v.toPrecision(10));
+  return out;
+}
+function tableView(xs, cols, counts, f) {
+  return `<details><summary>看數字</summary><div class="scroll"><table><thead><tr><th>回合</th>${cols.map(c => `<th>${esc(c.name)}</th>`).join('')}<th>場數</th></tr></thead>
+    <tbody>${xs.map((x, i) => `<tr><td>${x}</td>${cols.map(c => `<td>${f(c.vals[i])}</td>`).join('')}<td>${counts[i]}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+function attachHover(host, xs, X, m, H, rows) {
+  const svg = host.querySelector('svg'), cross = svg.querySelector('.cross'), dots = svg.querySelector('.dots');
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; host.querySelector('.chart').appendChild(tip);
+  const W = svg.viewBox.baseVal.width;
+  const move = e => {
+    const box = svg.getBoundingClientRect(), px = (e.clientX - box.left) / box.width * W;
+    let i = 0; for (let j = 1; j < xs.length; j++) if (Math.abs(X(j) - px) < Math.abs(X(i) - px)) i = j;
+    const r = rows(i);
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.style.display = '';
+    dots.innerHTML = r.points.map(p => `<circle cx="${X(i)}" cy="${p.y}" r="4.5" fill="${p.color}" stroke="var(--panel)" stroke-width="2"/>`).join('');
+    tip.innerHTML = r.html; tip.hidden = false;
+    const left = X(i) / W * box.width;
+    tip.style.left = (left > box.width * 0.6 ? left - tip.offsetWidth - 12 : left + 12) + 'px'; tip.style.top = '6px';
+  };
+  const leave = () => { tip.hidden = true; cross.style.display = 'none'; dots.innerHTML = ''; };
+  svg.addEventListener('pointermove', move); svg.addEventListener('pointerleave', leave);
+}
+function lineChart(host, o) {  // o: {xs, series:[{name, color, vals}], counts, log, f}
+  const f = o.f || fmt, W = 640, H = 240, m = {l: 46, r: 96, t: 12, b: 26};
+  const flat = o.series.flatMap(s => s.vals).filter(v => v != null);
+  if (!flat.length) { host.innerHTML = '<p class="muted">沒有資料。</p>'; return; }
+  const max = Math.max(...flat, o.min || 0), log = o.log && max > 20;
+  const ticks = log ? [1, 10, 100, 1000, 10000, 100000].filter(t => t <= max * 10).slice(0, Math.ceil(Math.log10(max)) + 1) : niceTicks(max);
+  const top = ticks[ticks.length - 1];
+  const X = i => m.l + (o.xs.length > 1 ? i / (o.xs.length - 1) : 0.5) * (W - m.l - m.r);
+  const Y = v => log ? H - m.b - Math.log10(Math.max(1, v)) / Math.log10(top) * (H - m.t - m.b) : H - m.b - v / top * (H - m.t - m.b);
+  const path = vals => { let d = '', pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; }); return d; };
+  // names at the line ends, pushed apart so they do not sit on each other
+  const ends = o.series.map(s => { let i = s.vals.length - 1; while (i >= 0 && s.vals[i] == null) i--; return i < 0 ? null : {s, x: X(i), y: Y(s.vals[i])}; }).filter(Boolean).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  const every = Math.ceil(o.xs.length / 12);
+  host.innerHTML = `${o.series.length > 1 ? `<div class="legend">${o.series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}
+    <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || '')}">
+      ${ticks.map(t => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${f(t, 0)}</text>`).join('')}
+      <line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}"/>
+      ${o.xs.map((x, i) => i % every ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${x}</text>`).join('')}
+      <text x="${W - m.r}" y="${H - 8}" text-anchor="start" dx="8">回合</text>
+      ${o.series.map(s => `<path d="${path(s.vals)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      ${ends.map(e => `<circle cx="${e.x}" cy="${Y(e.s.vals.filter(v => v != null).pop())}" r="4" fill="${e.s.color}" stroke="var(--panel)" stroke-width="2"/>
+        <text class="end" x="${e.x + 9}" y="${e.y + 4}">${esc(e.s.name)}</text>`).join('')}
+      <line class="cross" y1="${m.t}" y2="${H - m.b}" style="display:none"/><g class="dots"></g>
+      <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
+    </svg></div>${tableView(o.xs, o.series, o.counts, f)}`;
+  attachHover(host, o.xs, X, m, H, i => ({
+    points: o.series.filter(s => s.vals[i] != null).map(s => ({y: Y(s.vals[i]), color: s.color})),
+    html: `<b>第 ${o.xs[i]} 回合</b> <span class="n">${o.counts[i]} 場</span><br>` +
+          o.series.map(s => `<i style="background:${s.color}"></i>${esc(s.name)}　<b>${f(s.vals[i])}</b>`).join('<br>'),
+  }));
+}
+function divergingBars(host, o) {  // o: {xs, vals (ratios), counts}
+  const W = 640, H = 240, m = {l: 46, r: 16, t: 12, b: 26};
+  const have = o.vals.filter(v => v != null);
+  if (!have.length) { host.innerHTML = '<p class="muted">沒有資料。</p>'; return; }
+  const lim = Math.max(0.1, Math.min(3, Math.max(...have.map(Math.abs))));
+  const step = lim > 1 ? 1 : lim > 0.4 ? 0.25 : 0.1, ticks = [];
+  const top = Math.ceil(lim / step - 1e-9) * step;  // the same distance above and below zero
+  for (let v = -top; v <= top + 1e-9; v += step) ticks.push(+v.toFixed(2));
+  const band = (W - m.l - m.r) / o.xs.length, bw = Math.min(24, band - 2);
+  const X = i => m.l + band * (i + 0.5);
+  const Y = v => m.t + (top - Math.max(-top, Math.min(top, v))) / (2 * top) * (H - m.t - m.b);
+  const every = Math.ceil(o.xs.length / 12);
+  const col = {name: '跟對手的差異', vals: o.vals};
+  host.innerHTML = `<div class="legend"><span><i style="background:var(--pos);height:10px;width:10px"></i>體質領先對手</span><span><i style="background:var(--neg);height:10px;width:10px"></i>體質落後對手</span></div>
+    <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="各回合體質相對對手的差異">
+      ${ticks.map(t => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${t > 0 ? '+' : ''}${Math.round(t * 100)}%</text>`).join('')}
+      ${o.vals.map((v, i) => v == null ? '' : `<rect x="${X(i) - bw / 2}" y="${Math.min(Y(v), Y(0))}" width="${bw}" height="${Math.max(1, Math.abs(Y(v) - Y(0)))}" rx="3" fill="var(--${v >= 0 ? 'pos' : 'neg'})"/>`).join('')}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mid)" stroke-width="1.5"/>
+      ${o.xs.map((x, i) => i % every ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${x}</text>`).join('')}
+      <line class="cross" y1="${m.t}" y2="${H - m.b}" style="display:none"/><g class="dots"></g>
+      <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
+    </svg></div>${tableView(o.xs, [col], o.counts, v => v == null ? '–' : (v > 0 ? '+' : '') + (v * 100).toFixed(0) + '%')}`;
+  attachHover(host, o.xs, X, m, H, i => ({points: [],
+    html: `<b>第 ${o.xs[i]} 回合</b> <span class="n">${o.counts[i]} 場</span><br>${o.vals[i] == null ? '–' : `體質${o.vals[i] >= 0 ? '領先' : '落後'}對手 <b>${Math.abs(o.vals[i] * 100).toFixed(0)}%</b>`}`}));
+}
+
+// ---------- the page ----------
+function render() {
+  const scope = $('scope').value, threshold = Math.max(1, +$('threshold').value || 1);
+  const usable = all.filter(g => g.summary && g.summary.turns && g.summary.turns.length);
+  const old = all.filter(g => g.summary && g.summary.error).length, waiting = all.filter(g => !g.summary).length;
+  const picked = usable.filter(g => scope === 'all' || (scope === 'multi' ? g.botSeats >= 2 : g.mode === 'ranked'));
+  if (!picked.length) {
+    $('body').hidden = true; $('msg').hidden = false;
+    $('msg').textContent = all.length ? '這個範圍裡沒有可以統計的對局。' + (old ? `有 ${old} 場是舊規則版本打的，算不出來。` : '') : '這個 bot 還沒有打過任何對局。';
+    return;
+  }
+  $('msg').hidden = true; $('body').hidden = false;
+  const ds = picked.map(digest);
+  // Turns that too few games reached are left out; an average of one or two games says little.
+  const need = Math.max(1, Math.ceil(ds.length * 0.2));
+  let n = 0; while (ds.filter(d => d.mine[n]).length >= need) n++;
+  const xs = Array.from({length: n}, (_, i) => i + 1);
+
+  const places = picked.map(g => g.placement), fights = ds.reduce((a, d) => a + d.win + d.tie + d.loss, 0), wins = ds.reduce((a, d) => a + d.win, 0);
+  const ahead = ds.flatMap(d => d.mine.filter(Boolean).map(r => body(r) > r.opp_atk + r.opp_hp ? 1 : 0));
+  const tier4 = ds.map(d => { const i = d.mine.findIndex(r => r && r.tier >= 4); return i < 0 ? null : i + 1; }).filter(v => v != null);
+  const notes = [old && `${old} 場舊規則版本算不出來`, waiting && `${waiting} 場還在計算，重新整理後會補上`].filter(Boolean).join('；');
+  $('tiles').innerHTML = [
+    ['納入統計', picked.length + ' 場', notes || `最近 ${all.length} 場裡`],
+    ['平均名次', fmt(mean(places), 2), `前四率 ${pct(mean(places.map(p => p <= 4 ? 1 : 0)))} · 第一名 ${pct(mean(places.map(p => p === 1 ? 1 : 0)))}`],
+    ['戰鬥勝率', pct(fights ? wins / fights : null), `${fights} 場戰鬥，平手不算贏`],
+    ['體質領先的回合', pct(mean(ahead)), '進戰鬥時體質比對手高的比例'],
+    ['升到 4 級的回合', fmt(mean(tier4), 1), `${tier4.length} / ${ds.length} 場有升到 4 級`],
+  ].map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  const my = byTurn(ds, n, (d, i) => d.mine[i] ? body(d.mine[i]) : null);
+  lineChart($('c-board'), {xs, counts: my.counts, log: $('log').checked, label: '各回合檯面體質', series: [
+    {name: '我', color: 'var(--s1)', vals: my.vals},
+    {name: '遇到的對手', color: 'var(--s2)', vals: byTurn(ds, n, (d, i) => d.mine[i] ? d.mine[i].opp_atk + d.mine[i].opp_hp : null).vals},
+    {name: '全桌平均', color: 'var(--s3)', vals: byTurn(ds, n, (d, i) => d.mine[i] ? d.tableBody[i] : null).vals}]});
+  const diff = byTurn(ds, n, (d, i) => { const r = d.mine[i]; if (!r) return null; const o = r.opp_atk + r.opp_hp; return Math.max(-3, Math.min(3, (body(r) - o) / Math.max(1, o))); });
+  divergingBars($('c-diff'), {xs, vals: diff.vals, counts: diff.counts});
+  const tier = byTurn(ds, n, (d, i) => d.mine[i] ? d.mine[i].tier : null);
+  lineChart($('c-tier'), {xs, counts: tier.counts, min: 6, label: '各回合酒館等級', f: (v, d = 2) => fmt(v, d), series: [
+    {name: '我', color: 'var(--s1)', vals: tier.vals},
+    {name: '全桌平均', color: 'var(--s3)', vals: byTurn(ds, n, (d, i) => d.mine[i] ? d.tableTier[i] : null).vals}]});
+  const reach = k => { const a = ds.map(d => { const i = d.mine.findIndex(r => r && r.tier >= k); return i < 0 ? null : i + 1; }).filter(v => v != null); return [mean(a), a.length]; };
+  $('t-tier').innerHTML = `<table><thead><tr><th>升到</th>${[2, 3, 4, 5, 6].map(k => `<th>${k} 級</th>`).join('')}</tr></thead><tbody>
+    <tr><td>平均在第幾回合</td>${[2, 3, 4, 5, 6].map(k => `<td>${fmt(reach(k)[0], 1)}</td>`).join('')}</tr>
+    <tr><td>有升到的場數</td>${[2, 3, 4, 5, 6].map(k => `<td>${reach(k)[1]} / ${ds.length}</td>`).join('')}</tr></tbody></table>`;
+  const hp = byTurn(ds, n, (d, i) => d.mine[i] ? Math.max(0, d.mine[i].health) + (d.mine[i].armor || 0) : null);
+  lineChart($('c-health'), {xs, counts: hp.counts, label: '各回合血量', series: [
+    {name: '我', color: 'var(--s1)', vals: hp.vals},
+    {name: '全桌平均', color: 'var(--s3)', vals: byTurn(ds, n, (d, i) => d.mine[i] ? d.tableHealth[i] : null).vals}]});
+
+  // Growth tracks: a game counts for a track only if the track's highest value reached the threshold.
+  const names = [...new Set(ds.flatMap(d => Object.keys(d.peaks)))];
+  const shown = [], hidden = [];
+  for (const k of names) {
+    const over = ds.filter(d => d.peaks[k] >= threshold);
+    (over.length ? shown : hidden).push({k, over, best: Math.max(...ds.map(d => d.peaks[k] || 0))});
+  }
+  shown.sort((a, b) => b.over.length - a.over.length || b.best - a.best);
+  $('tracknote').textContent = `模擬器累計的各種加成（鮮血寶石變大了多少、不死族多了多少攻擊力…）。一場裡的最高值達到門檻 ${threshold} 才算進那條軌跡，` +
+    `沒達到的場次不拉低平均。` + (hidden.length ? `都沒達門檻、不列出的：${hidden.map(h => `${TRACK[h.k] || h.k}（最高 ${h.best}）`).join('、')}。` : '');
+  $('tracks').innerHTML = shown.length ? shown.map((t, i) => `<div class="panel"><h2>${esc(TRACK[t.k] || t.k)}</h2>
+    <p class="note">${t.over.length} / ${ds.length} 場達門檻 · 這些場的平均名次 ${fmt(mean(t.over.map(d => d.g.placement)), 2)} · 最高 ${t.best}</p><div id="trk${i}"></div></div>`).join('')
+    : '<p class="muted">沒有任何一條軌跡達到門檻。把門檻調低看看。</p>';
+  shown.forEach((t, i) => {
+    const s = byTurn(t.over, n, (d, j) => d.series[j] ? (d.series[j][t.k] || 0) : null);
+    lineChart($('trk' + i), {xs, counts: s.counts, label: TRACK[t.k] || t.k, series: [{name: '平均', color: 'var(--s1)', vals: s.vals}]});
+  });
+
+  $('games').innerHTML = ds.map(d => { const g = d.g, last = d.last;
+    return `<tr><td><a href="/replay.html?game=${g.id}&seat=${g.seat}">#${g.id} 回放</a></td><td>${g.mode === 'ranked' ? '排名' : '練習'}</td><td>${esc(g.heroZh || g.hero || '')}</td>
+      <td class="${g.placement <= 4 ? 'p-good' : 'p-bad'}">第 ${g.placement} 名</td><td>${g.turns}</td><td>${d.win} / ${d.tie} / ${d.loss}</td>
+      <td>${last ? fmt(body(last), 0) : '–'}</td><td>${Math.max(...d.mine.filter(Boolean).map(r => r.tier), 1)}</td><td>${new Date(g.endedAt).toLocaleString()}</td></tr>`; }).join('');
+}
+async function load() {
+  const bot = $('bot').value;
+  if (!bot) return;
+  $('msg').hidden = false; $('msg').textContent = '讀取中…第一次統計舊對局時每場要算一兩秒。'; $('body').hidden = true;
+  try { all = await get(`/api/bots/${encodeURIComponent(bot)}/games?limit=${$('limit').value}`); }
+  catch (e) { $('msg').textContent = '讀不到這個 bot 的對局，稍後再試。'; return; }
+  const u = new URL(location); u.searchParams.set('bot', bot); history.replaceState(null, '', u);
+  render();
+}
+async function init() {
+  let bots = [];
+  try { bots = (await get('/api/leaderboard?minBots=1')).map(r => r.bot); } catch (e) { $('msg').textContent = '讀不到伺服器。'; return; }
+  const want = new URLSearchParams(location.search).get('bot');
+  if (want && !bots.includes(want)) bots.unshift(want);
+  if (!bots.length) { $('msg').textContent = '還沒有任何 bot 打過對局。'; return; }
+  $('bot').innerHTML = bots.map(b => `<option>${esc(b)}</option>`).join('');
+  if (want) $('bot').value = want;
+  await load();
+}
+$('bot').addEventListener('change', load);
+$('limit').addEventListener('change', load);
+for (const id of ['scope', 'threshold', 'log']) $(id).addEventListener('input', () => { if (all.length) render(); });
+init();
+</script>
+</body>
+</html>

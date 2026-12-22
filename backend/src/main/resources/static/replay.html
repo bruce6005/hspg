@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BG Arena 對戰回放</title>
+<style>
+  /* Broadcast look: near-black chrome, a felt table for the cards, one gold accent,
+     blue for this seat and coral for the opponent. Square corners, slanted tabs, condensed numerals. */
+  :root {
+    --bg:#090c11; --panel:#10151d; --panel2:#18202b; --line:#263142; --fg:#eef1f5; --muted:#8c98a8;
+    --gold:#f5b83d; --accent:#f5b83d; --good:#3ecf8e; --bad:#ff5a5f; --mine:#3b9bff; --theirs:#ff6a4d;
+    --felt1:#17463c; --felt2:#0e2c26; --feltline:#23604f;
+    --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+    --cw: clamp(58px, calc((100vw - 440px) / 7.9), 104px);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, "Microsoft JhengHei", sans-serif;
+         background-image:linear-gradient(180deg, #0d1219 0, var(--bg) 320px); background-repeat:no-repeat; }
+  a { color:var(--gold); text-underline-offset:3px; }
+  button, select { font:inherit; color:var(--fg); background:var(--panel2); border:1px solid var(--line); border-radius:2px; padding:5px 10px; cursor:pointer; }
+  button:hover, select:hover { border-color:var(--gold); }
+  button:focus-visible, select:focus-visible, [tabindex]:focus-visible, input:focus-visible { outline:2px solid var(--gold); outline-offset:1px; }
+  header { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:9px 18px; background:#05070a; border-bottom:2px solid var(--gold); }
+  header h1 { font:700 19px/1 var(--num); letter-spacing:.06em; margin:0; text-transform:uppercase; font-stretch:condensed; }
+  header h1 span { color:#111; background:var(--gold); padding:3px 12px 3px 8px; margin-left:8px; font-size:13px; letter-spacing:.12em; clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%); }
+  header .grow { flex:1; }
+  .muted { color:var(--muted); }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; padding:14px 18px 24px; max-width:1440px; margin:0 auto; }
+  @media (max-width: 900px) { .layout { grid-template-columns:1fr; } :root { --cw: clamp(40px, calc((100vw - 70px) / 7.6), 96px); } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-top:2px solid #334156; padding:12px 14px; }
+  .panel h2 { display:inline-block; font:700 12px/1 var(--num); letter-spacing:.14em; color:#111; background:var(--gold); margin:-12px 0 10px -14px; padding:5px 18px 5px 14px;
+              clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%); }
+
+  /* score bug: this seat on the left, the opponent on the right, the round in the middle */
+  #bug { display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; background:#05070a; border:1px solid var(--line); margin-bottom:10px; }
+  #bug .p { display:flex; align-items:center; gap:10px; padding:7px 12px; min-width:0; }
+  #bug .p.me { border-left:5px solid var(--mine); }
+  #bug .p.opp { border-right:5px solid var(--theirs); flex-direction:row-reverse; text-align:right; }
+  #bug .p .nm { flex:1; min-width:0; font-weight:700; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #bug .p .nm small { display:block; font-weight:400; font-size:11px; color:var(--muted); letter-spacing:.06em; }
+  #bug .p .hpn { font:700 26px/1 var(--num); font-variant-numeric:tabular-nums; }
+  #bug .p .hpn small { font-size:13px; color:var(--muted); font-weight:600; }
+  #bug .mid { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:4px 26px; background:var(--gold); color:#111;
+              clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%); }
+  #bug .mid b { font:700 24px/1 var(--num); } #bug .mid span { font:700 11px/1.3 var(--num); letter-spacing:.16em; }
+  #bug .thumb { width:38px; height:38px; flex-basis:38px; border-radius:2px; }
+
+  /* turn strip */
+  #turns { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:10px; }
+  #turns button { padding:4px 0; min-width:34px; font:700 13px/1.2 var(--num); border-radius:0; background:#0b0f15; border:1px solid var(--line); border-bottom:3px solid #2b3545; color:var(--muted); }
+  #turns button.win { border-bottom-color:var(--good); } #turns button.loss { border-bottom-color:var(--bad); } #turns button.tie { border-bottom-color:#7b8796; }
+  #turns button.on { background:var(--gold); color:#111; border-color:var(--gold); }
+
+  /* controls */
+  #controls { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:12px 0 0; padding-top:10px; border-top:1px solid var(--line); }
+  #controls button { background:#0b0f15; min-width:38px; }
+  #play { min-width:92px !important; font-weight:700; background:var(--gold) !important; color:#111; border-color:var(--gold); }
+  #scrub { flex:1 1 160px; accent-color:var(--gold); margin:0 8px; }
+
+  /* caption: what is happening right now */
+  #banner { display:flex; align-items:center; gap:10px; min-height:42px; font-size:16px; font-weight:700; margin-bottom:8px; padding:4px 12px; background:linear-gradient(90deg, #18202b, transparent 85%); border-left:4px solid var(--gold); }
+  #banner .sub { font:600 12px/1 var(--num); letter-spacing:.1em; color:var(--muted); margin-left:auto; }
+  .stats { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .stats span { background:#0b0f15; border:1px solid var(--line); padding:3px 10px; font-size:12px; color:var(--muted); }
+  .stats b { color:var(--gold); font:700 15px/1 var(--num); margin:0 2px; }
+
+  /* the table: felt mats */
+  .zone { margin:0 0 8px; }
+  .zone > .label { display:inline-block; font:700 11px/1 var(--num); letter-spacing:.14em; color:var(--fg); background:#0b0f15; border:1px solid var(--feltline); border-bottom:0; padding:4px 12px; }
+  .row { display:flex; gap:9px; min-height:calc(var(--cw) * 1.5 + 30px); align-items:flex-start; flex-wrap:nowrap; padding:16px 14px 18px;
+         background:radial-gradient(130% 150% at 50% 0%, var(--felt1) 0%, var(--felt2) 62%, #0a211c 100%); border:1px solid var(--feltline);
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.03), inset 0 0 70px rgba(0,0,0,.4); }
+  .row.center { justify-content:center; }
+  #zones .row { flex-wrap:wrap; row-gap:18px; }
+  .zone.shop .row, .zone.pending .row { background:radial-gradient(130% 150% at 50% 0%, #3a2c16 0%, #231a0d 62%, #18120a 100%); border-color:#5b4520; }
+  .zone.shop > .label, .zone.pending > .label { border-color:#5b4520; }
+  .zone.board .row { border-bottom:3px solid var(--mine); }
+  .zone.hand .row { background:#0b0f15; border-color:var(--line); box-shadow:none; min-height:calc(var(--cw) * 1.5 + 20px); }
+  .zone.hand > .label { border-color:var(--line); }
+  .row .none { color:rgba(255,255,255,.38); font-size:13px; align-self:center; }
+
+  /* card */
+  .card { position:relative; flex:0 0 var(--cw); width:var(--cw); border:1px solid #47556a; border-radius:4px; background:#0e131b;
+          box-shadow:0 2px 0 #04060a, 0 7px 14px rgba(0,0,0,.5); transition:transform .28s ease, opacity .3s ease, box-shadow .2s; }
+  .card .art { position:relative; height:calc(var(--cw) * 1.04); border-radius:3px 3px 0 0; overflow:hidden; background:linear-gradient(160deg,#27313f,#151b24); }
+  /* Some source pictures carry white side margins; zooming in crops them away. */
+  .card .art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scale(1.36); transform-origin:50% 34%; z-index:1; }
+  .card .art .alt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:4px; font-size:11px; color:var(--muted); }
+  .card .name { font-size:11px; font-weight:600; line-height:1.25; padding:4px 4px 15px; text-align:center; height:calc(var(--cw) * .46); overflow:hidden;
+                background:linear-gradient(#1b2431,#111722); border-top:2px solid #47556a; border-radius:0 0 3px 3px; }
+  .card .atk, .card .hp, .card .tier, .card .price { position:absolute; min-width:23px; height:21px; padding:0 4px; font:700 14px/1 var(--num); z-index:2;
+          display:flex; align-items:center; justify-content:center; font-variant-numeric:tabular-nums; box-shadow:0 0 0 2px #0a0d12; }
+  .card .atk { left:-5px; bottom:-6px; background:var(--gold); color:#171000; clip-path:polygon(0 0,100% 0,calc(100% - 5px) 100%,0 100%); padding-right:8px; box-shadow:none; }
+  .card .hp { right:-5px; bottom:-6px; background:#e23b3b; color:#fff; clip-path:polygon(5px 0,100% 0,100% 100%,0 100%); padding-left:8px; box-shadow:none; }
+  .card .tier { left:-1px; top:-1px; background:#0a0d12; color:var(--gold); font-size:11px; height:17px; min-width:0; box-shadow:none; border-radius:3px 0 3px 0; }
+  .card .price { right:-6px; top:-7px; background:var(--gold); color:#171000; border-radius:50%; min-width:22px; height:22px; font-size:13px; }
+  .card .kws { position:absolute; left:2px; right:2px; top:calc(var(--cw) * 1.04 - 17px); display:flex; gap:2px; justify-content:center; z-index:2; }
+  .card .kws span { font-size:10px; line-height:14px; padding:0 3px; background:rgba(5,7,10,.88); color:#eef1f5; border:1px solid #47556a; }
+  .noart .card .art { display:none; }
+  .noart .card .kws { position:static; margin-top:16px; min-height:14px; }
+  .noart .card .name { height:auto; min-height:44px; font-size:12px; border-top:0; }
+  .noart .row { min-height:110px; }
+  .card.golden { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold), 0 0 14px rgba(245,184,61,.45), 0 7px 14px rgba(0,0,0,.5); }
+  .card.golden .name { border-top-color:var(--gold); }
+  .card.taunt { border:3px solid #c3ccd8; }
+  .card.shield { outline:2px solid #ffe27a; outline-offset:2px; }
+  .card.frozen { outline:2px solid #7fd4ff; outline-offset:2px; }
+  .card.spell { border-style:dashed; }
+  .card.pick { z-index:3; transform:translateY(-9px) scale(1.06); }
+  .card.pick.buy, .card.pick.choose, .card.pick.play { border-color:var(--good); box-shadow:0 0 0 3px var(--good), 0 10px 20px rgba(0,0,0,.6); }
+  .card.pick.sell { border-color:var(--bad); box-shadow:0 0 0 3px var(--bad), 0 10px 20px rgba(0,0,0,.6); }
+  .card .tag { position:absolute; left:50%; top:-14px; transform:translateX(-50%); padding:2px 12px; font:700 12px/1.3 var(--num); letter-spacing:.1em; white-space:nowrap; z-index:4;
+               clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%); }
+  .card.pick.buy .tag, .card.pick.choose .tag, .card.pick.play .tag { background:var(--good); color:#04200f; }
+  .card.pick.sell .tag { background:var(--bad); color:#2a0406; }
+  .card.spawn { animation:spawn .4s ease; }
+  .card.buff .atk, .card.buff .hp { animation:pulse .7s ease; }
+  .card.hurt { animation:shake .35s ease; }
+  .card.hurt .hp { background:#ff1f1f; }
+  .card.dead { opacity:.16; transform:scale(.82) rotate(-6deg); filter:grayscale(1); }
+  .card.attacking { z-index:5; box-shadow:0 0 0 3px #fff, 0 12px 24px rgba(0,0,0,.65); }
+  .card.target { box-shadow:0 0 0 3px var(--bad); }
+  .card .float { position:absolute; left:50%; top:24%; transform:translateX(-50%); font:800 24px/1 var(--num); color:#ff4d4d; text-shadow:0 2px 0 #000, 0 0 8px #000;
+          animation:floatup .9s ease forwards; z-index:6; white-space:nowrap; pointer-events:none; }
+  .card .float.shield { color:#ffe27a; font-size:14px; }
+  @keyframes spawn { from { transform:scale(.4); opacity:0; } to { transform:none; opacity:1; } }
+  @keyframes pulse { 0%,100% { scale:1; } 40% { scale:1.5; background:var(--good); } }
+  @keyframes shake { 0%,100% { translate:0; } 25% { translate:-5px 0; } 75% { translate:5px 0; } }
+  @keyframes floatup { from { opacity:0; margin-top:8px; } 20% { opacity:1; } to { opacity:0; margin-top:-22px; } }
+  @media (prefers-reduced-motion: reduce) { .card, .card * { animation:none !important; transition:none !important; } }
+
+  /* combat: two mats facing each other */
+  #combat { position:relative; }
+  #combat .side { display:none; }
+  #rowopp { border-top:3px solid var(--theirs); border-bottom:0; }
+  #rowme { border-bottom:3px solid var(--mine); border-top:0; }
+  #combat .gap { height:46px; display:flex; align-items:center; justify-content:center; background:#0a211c; border-left:1px solid var(--feltline); border-right:1px solid var(--feltline);
+                 background-image:linear-gradient(90deg, transparent, rgba(255,255,255,.16) 20%, rgba(255,255,255,.16) 80%, transparent); background-size:100% 1px; background-position:center; background-repeat:no-repeat; }
+  #fx { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:7; }
+  #fx line { stroke-width:5; stroke-linecap:round; stroke-dasharray:1000; stroke-dashoffset:1000; animation:shoot .35s ease-out forwards; filter:drop-shadow(0 0 4px rgba(0,0,0,.9)); }
+  #fx text { font:800 15px var(--num); fill:#fff; paint-order:stroke; stroke:#000; stroke-width:3px; }
+  @keyframes shoot { to { stroke-dashoffset:0; } }
+  #outcome { padding:5px 30px; font:700 18px/1.3 var(--num); letter-spacing:.06em; background:#05070a; color:var(--fg); white-space:nowrap; clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%); }
+  #outcome.win { background:var(--good); color:#04200f; } #outcome.loss { background:var(--bad); color:#2a0406; }
+  #clog { font:12px/1.5 ui-monospace, Consolas, monospace; color:var(--muted); min-height:54px; max-height:92px; overflow:auto; margin-top:8px; white-space:pre-wrap; padding:6px 10px; background:#0b0f15; border:1px solid var(--line); }
+
+  /* standings */
+  .thumb { width:28px; height:28px; border-radius:2px; object-fit:cover; object-position:50% 20%; background:#232c3a; flex:0 0 28px; border:1px solid #47556a; }
+  span.thumb { display:inline-block; }
+  #lobby .seat { display:grid; grid-template-columns:18px 28px minmax(0,1fr) 44px; gap:0 8px; align-items:center; padding:5px 6px; cursor:pointer; border-left:3px solid transparent; border-bottom:1px solid #1a222e; }
+  #lobby .seat:hover { background:var(--panel2); }
+  #lobby .seat.on { border-left-color:var(--mine); background:var(--panel2); }
+  #lobby .seat.vs { border-left-color:var(--theirs); }
+  #lobby .seat.out { opacity:.45; }
+  #lobby .rk { font:700 14px/1 var(--num); color:var(--muted); text-align:center; }
+  #lobby .who { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #lobby .who small { color:var(--muted); font-weight:400; }
+  #lobby .who .tagvs { font:700 10px/1 var(--num); letter-spacing:.1em; background:var(--theirs); color:#2a0703; padding:1px 5px; margin-left:4px; }
+  #lobby .bar { grid-column:3; height:4px; background:#232c3a; margin-top:3px; }
+  #lobby .bar i { display:block; height:100%; background:var(--good); }
+  #lobby .bar i.low { background:var(--bad); } #lobby .bar i.mid { background:var(--gold); }
+  #lobby .hp { grid-row:1 / span 2; grid-column:4; font:700 18px/1 var(--num); text-align:right; font-variant-numeric:tabular-nums; }
+  #lobby .hp small { display:block; font-size:10px; font-weight:600; color:var(--muted); letter-spacing:.06em; margin-top:2px; }
+  #actions { list-style:none; margin:0; padding:0; max-height:44vh; overflow:auto; }
+  #actions li { display:flex; align-items:center; gap:8px; padding:5px 6px; cursor:pointer; border-left:3px solid #2b3545; border-bottom:1px solid #1a222e; }
+  #actions li:hover { background:var(--panel2); }
+  #actions li.buy { border-left-color:var(--good); } #actions li.sell { border-left-color:var(--bad); }
+  #actions li.on { background:#1f2a38; box-shadow:inset 0 0 0 1px var(--gold); }
+  #actions li .t { flex:1; min-width:0; font-weight:600; }
+  #actions li .t small { display:block; color:var(--muted); font-size:11px; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #msg { padding:40px 16px; text-align:center; color:var(--muted); }
+  .foot { font-size:12px; color:var(--muted); padding:0 18px 24px; max-width:1440px; margin:0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BG Arena<span>對戰回放</span></h1>
+  <select id="gamesel" aria-label="選擇對局"></select>
+  <span class="muted" id="gameinfo"></span>
+  <span class="grow"></span>
+  <label class="muted"><input type="checkbox" id="art"> 顯示卡圖</label>
+  <button id="share" title="複製這個畫面的連結">複製連結</button>
+  <a href="/stats.html">統計</a>
+  <a href="/">戰績頁</a>
+</header>
+
+<div id="msg">讀取中…</div>
+
+<div class="layout" id="app" hidden>
+  <div>
+    <div class="panel">
+      <div id="bug"></div>
+      <div id="turns"></div>
+      <div id="banner"></div>
+
+      <div id="recruit">
+        <div class="stats" id="stats"></div>
+        <div id="zones"></div>
+      </div>
+
+      <div id="combat" hidden>
+        <div class="side"><span class="thumb" id="oppthumb"></span><b id="oppname"></b><span>對手</span></div>
+        <div class="row center" id="rowopp"></div>
+        <div class="gap"><div id="outcome" hidden></div></div>
+        <div class="row center" id="rowme"></div>
+        <div class="side" style="margin-top:8px"><span class="thumb" id="methumb"></span><b id="mename"></b><span>這個席位</span></div>
+        <svg id="fx" aria-hidden="true"><defs>
+          <marker id="headmine" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3b9bff"/></marker>
+          <marker id="headtheirs" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6a4d"/></marker>
+        </defs><g id="fxg"></g></svg>
+        <div id="clog"></div>
+      </div>
+
+      <div id="controls">
+        <button id="pturn" title="上一回合（↑）">⏮</button>
+        <button id="prev" title="上一步（←）">◀</button>
+        <button id="play" title="播放 / 暫停（空白鍵）">▶ 播放</button>
+        <button id="next" title="下一步（→）">▶</button>
+        <button id="nturn" title="下一回合（↓）">⏭</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="進度">
+        <select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel" style="margin-bottom:12px">
+      <h2>排名 · 點一下切換視角</h2>
+      <div id="lobby"></div>
+    </div>
+    <div class="panel">
+      <h2 id="actitle">這一回合的決策</h2>
+      <ol id="actions"></ol>
+    </div>
+  </div>
+</div>
+
+<p class="foot">藍色箭頭是這個席位的隨從出手，紅色箭頭是對手出手。卡牌名稱和文字來自模擬器（簡體中文）。卡圖由瀏覽器直接向 HearthstoneJSON 讀取，
+版權屬於 Blizzard Entertainment，本站不儲存卡圖；取消勾選「顯示卡圖」就只顯示文字。</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const plain = s => String(s ?? '').replace(/<[^>]*>/g, '').replace(/\[x\]/g, '').replace(/\s+/g, ' ').trim();
+const ART = 'https://art.hearthstonejson.com/v1/256x/';
+const KW = {TAUNT:'嘲諷', DIVINE_SHIELD:'聖盾', WINDFURY:'風怒', REBORN:'復生', VENOMOUS:'劇毒', POISONOUS:'劇毒', STEALTH:'潛行', MAGNETIC:'磁力'};
+const RACE = {BEAST:'野獸', DEMON:'惡魔', DRAGON:'龍', ELEMENTAL:'元素', MECHANICAL:'機械', MURLOC:'魚人', NAGA:'納迦', PIRATE:'海盜', QUILBOAR:'野豬人', UNDEAD:'不死', ABERRATION:'畸變', ALL:'全種族'};
+const VERB = {Buy:'買進', Sell:'賣出', Play:'打出', Magnetize:'磁力合體', Choose:'選擇', Activate:'啟動', Move:'移動', HeroPower:'英雄技能',
+              Upgrade:'升級酒館', Refresh:'刷新酒館', Freeze:'凍結酒館', EndTurn:'結束回合', DarkGift:'黑暗贈禮', Cancel:'取消'};
+const ZONE = {Buy:'shop', Sell:'board', Activate:'board', Move:'board', Play:'hand', Magnetize:'hand', Choose:'pending'};
+const PENDING = {hero:'選英雄', target:'可以指定的目標', discover:'發現：三選一', trinket:'選飾品', timewarp:'時光扭曲：可以拿的牌', hero_power:'選英雄技能', choose_one:'抉擇'};
+const RESULT = {win:'勝利', loss:'落敗', tie:'平手'};
+
+let G = null;        // the game row: seats, placements
+let R = null;        // the replay of one seat
+let ticks = [];      // everything the player steps through, in order
+let turnTick = [];   // first tick of each turn
+let pos = 0, token = 0, playing = false, timer = null, speed = 1;
+let fullHealth = 40;  // the most health plus armour any seat had: the full width of a health bar
+let art = localStorage.getItem('bg-art') !== '0';
+
+async function get(path) {
+  const r = await fetch(path);
+  if (!r.ok) { const e = new Error(path + ' ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+const seatRow = s => G.seats.find(x => x.seat === s) || {};
+const seatName = s => s == null ? '殘影' : (seatRow(s).bot || `內建 bot ${s}`);
+const cardName = m => { const c = R.cards[m.id] || {}; return c.zh || c.name || m.id; };
+const thumb = m => m && art ? `<img class="thumb" src="${ART}${encodeURIComponent(m.id)}.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<span class="thumb"></span>';
+
+function cardHTML(m, cls = '', tag = '') {
+  const c = R.cards[m.id] || {};
+  const minion = (c.kind || 'minion') === 'minion';
+  const kw = m.kw || [];
+  const classes = ['card', m.golden && 'golden', kw.includes('TAUNT') && 'taunt', kw.includes('DIVINE_SHIELD') && 'shield',
+                   m.frozen && 'frozen', !minion && 'spell', cls].filter(Boolean).join(' ');
+  const races = (c.races || []).map(r => RACE[r] || r).join('、');
+  const tip = [`${c.zh || ''}　${c.name || ''}${m.golden ? '（金色）' : ''}`, plain(c.text), races, kw.map(k => KW[k] || k).join('、')].filter(Boolean).join('\n');
+  return `<div class="${classes}" data-eid="${m.eid ?? ''}" title="${esc(tip)}">
+    ${tag ? `<span class="tag">${esc(tag)}</span>` : ''}
+    <div class="art">${art ? `<img src="${ART}${encodeURIComponent(m.id)}.jpg" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="alt">${esc(c.zh || c.name || m.id)}</span></div>
+    ${c.tier ? `<span class="tier" title="酒館等級">${c.tier}★</span>` : ''}
+    ${m.price != null ? `<span class="price" title="價格">${m.price}</span>` : ''}
+    <div class="kws">${kw.filter(k => k !== 'TAUNT').map(k => `<span>${esc((KW[k] || k.toLowerCase()).slice(0, KW[k] ? 1 : 4))}</span>`).join('')}</div>
+    <div class="name">${esc(c.zh || c.name || m.id)}</div>
+    ${minion ? `<span class="atk" title="攻擊力">${m.atk ?? 0}</span><span class="hp" title="生命值">${m.hp ?? 0}</span>` : ''}
+  </div>`;
+}
+
+// ---------- timeline ----------
+function buildTicks() {
+  ticks = []; turnTick = [];
+  R.turns.forEach((t, ti) => {
+    turnTick[ti] = ticks.length;
+    if (t.start) { ticks.push({k:'start', ti}); t.steps.forEach((_, si) => ticks.push({k:'step', ti, si})); }
+    if (t.combat) { t.combat.frames.forEach((_, fi) => ticks.push({k:'frame', ti, fi})); ticks.push({k:'result', ti}); }
+  });
+  $('scrub').max = Math.max(0, ticks.length - 1);
+}
+function stateAt(ti, si) {  // the seat's cards after step si of turn ti (si = -1: as the turn began)
+  const t = R.turns[ti];
+  for (let i = si; i >= 0; i--) if (t.steps[i].after) return t.steps[i].after;
+  return t.start;
+}
+function stepText(s) {
+  const verb = VERB[s.kind] || s.name;
+  if (s.card) {
+    const extra = s.kind === 'Buy' && s.card.price != null ? `（${s.card.price} 金）` : '';
+    return `${verb} ${cardName(s.card)}${extra}`;
+  }
+  if (s.kind === 'Upgrade' && s.after) return `升級酒館 → ${s.after.tier} 級`;
+  return verb;
+}
+const later = (ms, fn) => { const mine = token; setTimeout(() => { if (mine === token) fn(); }, ms / speed); };
+
+// ---------- recruit ----------
+function rowHTML(cards, mark, zone, seen, before) {
+  if (!cards.length) return '<span class="none">（空）</span>';
+  return cards.map((m, i) => {
+    if (!m) return '';
+    let cls = '', tag = '';
+    if (mark && mark.zone === zone && mark.index === i) { cls = 'pick ' + mark.cls; tag = mark.tag; }
+    else if (seen && m.eid != null) {
+      if (!seen.has(m.eid)) cls = 'spawn';
+      else { const b = before.get(m.eid); if (b && (b.atk !== m.atk || b.hp !== m.hp)) cls = 'buff'; }
+    }
+    return cardHTML(m, cls, tag);
+  }).join('');
+}
+function renderRecruit(st, mark, pre) {
+  $('recruit').hidden = false; $('combat').hidden = true;
+  let seen = null, before = null;
+  if (pre) {
+    before = new Map();
+    for (const z of ['board', 'hand', 'shop']) for (const m of pre[z]) if (m.eid != null) before.set(m.eid, m);
+    seen = new Set(before.keys());
+  }
+  $('stats').innerHTML = `<span>金幣 <b>${st.gold ?? 0}</b> / ${st.max_gold ?? 0}</span><span>酒館等級 <b>${st.tier ?? 1}</b></span>
+    <span>血量 <b>${st.health ?? 0}</b>${st.armor ? ` + 護甲 ${st.armor}` : ''}</span>${st.tier < 6 && st.upgrade_price != null ? `<span class="muted">升級要 ${st.upgrade_price} 金</span>` : ''}`;
+  const zones = [];
+  const choosing = st.pending && st.pending.options.some(Boolean) ? st.pending.kind : null;
+  if (choosing) zones.push(['pending', PENDING[choosing] || '要選一個', st.pending.options]);
+  if (choosing !== 'hero') zones.push(['shop', '酒館（可以買的）', st.shop], ['board', '場面', st.board], ['hand', '手牌', st.hand]);
+  $('zones').innerHTML = zones.map(([z, label, cards]) =>
+    `<div class="zone ${z}"><div class="label">${esc(label)}</div><div class="row">${rowHTML(cards, mark, z, seen, before)}</div></div>`).join('');
+}
+
+// ---------- combat ----------
+function drawBoards(frame, known) {
+  const row = cards => cards.length ? cards.map(m => cardHTML(m, known && !known.has(m.eid) ? 'spawn' : '')).join('') : '<span class="none">（沒有隨從）</span>';
+  $('rowme').innerHTML = row(frame.boards[0]);
+  $('rowopp').innerHTML = row(frame.boards[1]);
+  $('fxg').innerHTML = '';
+}
+const combatCard = eid => $('combat').querySelector(`.card[data-eid="${eid}"]`);
+function drawAttacks(attacks, frame) {
+  const box = $('combat').getBoundingClientRect();
+  const mine = new Set(frame.boards[0].map(m => m.eid));
+  const count = new Map();
+  for (const [a, d] of attacks) count.set(a + '>' + d, (count.get(a + '>' + d) || 0) + 1);
+  let svg = '';
+  for (const [key, n] of count) {
+    const [a, d] = key.split('>').map(Number);
+    const from = combatCard(a), to = combatCard(d);
+    if (!from || !to) continue;
+    const f = from.getBoundingClientRect(), t = to.getBoundingClientRect();
+    const x1 = f.left + f.width / 2 - box.left, y1 = f.top + f.height / 2 - box.top;
+    const x2 = t.left + t.width / 2 - box.left, y2 = t.top + t.height / 2 - box.top;
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1, cut = Math.min(34, len / 3);
+    const ex = x2 - (x2 - x1) / len * cut, ey = y2 - (y2 - y1) / len * cut;
+    const who = mine.has(a) ? 'mine' : 'theirs';
+    svg += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="var(--${who})" marker-end="url(#head${who})"/>`;
+    if (n > 1) svg += `<text x="${(x1 + x2) / 2 + 8}" y="${(y1 + y2) / 2}">×${n}</text>`;
+    from.classList.add('attacking'); to.classList.add('target');
+    from.style.transform = `translate(${(x2 - x1) * 0.3}px, ${(y2 - y1) * 0.3}px)`;
+  }
+  $('fxg').innerHTML = svg;
+}
+function applyDamage(prev, cur) {  // shows on the old boards what the frame did: damage, lost shields, deaths
+  const now = new Map();
+  for (const side of cur.boards) for (const m of side) now.set(m.eid, m);
+  for (const side of prev.boards) for (const m of side) {
+    const el = combatCard(m.eid); if (!el) continue;
+    el.style.transform = ''; el.classList.remove('attacking');
+    const n = now.get(m.eid);
+    if (!n) { el.classList.add('dead'); continue; }
+    if (n.hp < m.hp) { el.classList.add('hurt'); el.insertAdjacentHTML('beforeend', `<span class="float">−${m.hp - n.hp}</span>`); }
+    else if ((m.kw || []).includes('DIVINE_SHIELD') && !(n.kw || []).includes('DIVINE_SHIELD')) {
+      el.classList.remove('shield'); el.insertAdjacentHTML('beforeend', '<span class="float shield">聖盾破了</span>');
+    }
+    const a = el.querySelector('.atk'), h = el.querySelector('.hp');
+    if (a) a.textContent = n.atk; if (h) h.textContent = n.hp;
+  }
+}
+function combatHeader(t) {
+  $('recruit').hidden = true; $('combat').hidden = false;
+  const c = t.combat;
+  $('oppname').textContent = seatName(c.opponent);
+  $('mename').textContent = seatName(R.seat);
+  $('oppthumb').outerHTML = thumb(c.opponent == null ? null : R.heroes[c.opponent]).replace('class="thumb"', 'class="thumb" id="oppthumb"');
+  $('methumb').outerHTML = thumb(R.heroes[R.seat]).replace('class="thumb"', 'class="thumb" id="methumb"');
+}
+function outcomeText(c) {
+  if (c.result === 'tie') return '平手，沒有人受傷';
+  return c.result === 'win' ? `勝利，對手受到 ${c.damage} 點傷害` : `落敗，受到 ${c.damage} 點傷害`;
+}
+function renderFrame(t, fi, animate) {
+  combatHeader(t);
+  const c = t.combat, cur = c.frames[fi], prev = fi > 0 ? c.frames[fi - 1] : null;
+  $('outcome').hidden = true;
+  $('clog').textContent = cur.log.join('\n');
+  if (!animate || !prev) { drawBoards(cur, null); return; }
+  drawBoards(prev, null);
+  if (cur.attacks.length) {
+    requestAnimationFrame(() => drawAttacks(cur.attacks, prev));
+    later(620, () => applyDamage(prev, cur));
+    later(1150, () => drawBoards(cur, new Set(prev.boards.flat().map(m => m.eid))));
+  } else {
+    later(150, () => applyDamage(prev, cur));
+    later(650, () => drawBoards(cur, new Set(prev.boards.flat().map(m => m.eid))));
+  }
+}
+function renderResult(t) {
+  combatHeader(t);
+  const c = t.combat;
+  drawBoards(c.frames[c.frames.length - 1], null);
+  $('clog').textContent = c.truncated ? '這場戰鬥太長，模擬器提前結束了。' : '';
+  const o = $('outcome'); o.hidden = false; o.className = c.result; o.textContent = outcomeText(c);
+}
+
+// ---------- side panels ----------
+function lobbyAt(k) {
+  let i = k.k === 'result' ? k.ti : k.ti - 1;
+  while (i >= 0 && !R.turns[i].lobby) i--;
+  return i >= 0 ? R.turns[i].lobby : null;
+}
+function renderLobby(k) {
+  const rows = lobbyAt(k), t = R.turns[k.ti];
+  const opp = t.combat ? t.combat.opponent : null;
+  const live = s => rows && rows.find(r => r.seat === s.seat);
+  const out = s => { const r = live(s); return !!r && r.placement > 1; };
+  const total = s => { const r = live(s); return r ? Math.max(0, r.health) + (r.armor || 0) : fullHealth; };
+  // still playing first, by health; then the knocked-out seats by final place
+  const order = [...G.seats].sort((a, b) => out(a) - out(b) || (out(a) ? a.placement - b.placement : total(b) - total(a) || a.seat - b.seat));
+  $('lobby').innerHTML = order.map((s, i) => {
+    const gone = out(s), hp = total(s), share = Math.max(0, Math.min(1, hp / fullHealth));
+    return `<div class="seat${s.seat === R.seat ? ' on' : ''}${s.seat === opp ? ' vs' : ''}${gone ? ' out' : ''}" data-seat="${s.seat}" tabindex="0" role="button"
+        title="最後第 ${s.placement} 名">
+      <span class="rk">${gone ? s.placement : i + 1}</span>
+      ${thumb(R.heroes[s.seat])}
+      <span class="who">${esc(seatName(s.seat))}${s.seat === opp ? '<span class="tagvs">對手</span>' : ''} <small>${esc(s.heroZh || s.hero || '')}</small></span>
+      <span class="hp">${gone ? '–' : hp}<small>${gone ? '出局' : '血量'}</small></span>
+      <span class="bar"><i class="${share < 0.3 ? 'low' : share < 0.6 ? 'mid' : ''}" style="width:${gone ? 0 : share * 100}%"></i></span></div>`;
+  }).join('');
+}
+function renderBug(k) {
+  const t = R.turns[k.ti], rows = lobbyAt(k), fighting = k.k === 'frame' || k.k === 'result';
+  const side = (seat, cls, label) => {
+    const r = rows && rows.find(x => x.seat === seat), row = seatRow(seat);
+    const hp = r ? `${Math.max(0, r.health)}${r.armor ? `<small> +${r.armor}</small>` : ''}` : '';
+    return `<div class="p ${cls}">${thumb(seat == null ? null : R.heroes[seat])}
+      <span class="nm">${esc(seatName(seat))}<small>${esc(label)}${row.heroZh ? ' · ' + esc(row.heroZh) : ''}</small></span><span class="hpn">${hp}</span></div>`;
+  };
+  $('bug').innerHTML = side(R.seat, 'me', '這個席位') +
+    `<div class="mid"><b>${t.turn === 0 ? '選角' : t.turn}</b><span>${t.turn === 0 ? 'PICK' : fighting ? '戰鬥' : '招募'}</span></div>` +
+    (t.combat ? side(t.combat.opponent, 'opp', '本回合對手') : '<div class="p opp"><span class="nm"><small>這回合沒有戰鬥</small></span></div>');
+}
+function renderActions(k) {
+  const t = R.turns[k.ti], base = turnTick[k.ti];
+  $('actitle').textContent = t.turn === 0 ? '選英雄' : `第 ${t.turn} 回合的決策`;
+  const items = [];
+  if (t.start) t.steps.forEach((s, si) => {
+    const detail = s.log.filter(l => !/ (buys|sells|plays|summons|picks) /.test(l)).map(l => l.replace(/^(↳ )?p\d+('s)? /, '')).join('；');
+    items.push(`<li class="${s.kind.toLowerCase()}" data-tick="${base + 1 + si}">${thumb(s.card)}
+      <span class="t"><span class="v">${esc(stepText(s))}</span>${detail ? `<small title="${esc(detail)}">${esc(detail)}</small>` : ''}</span></li>`);
+  });
+  if (t.combat) {
+    const first = base + (t.start ? 1 + t.steps.length : 0);
+    items.push(`<li data-tick="${first}"><span class="thumb" style="display:flex;align-items:center;justify-content:center">⚔</span>
+      <span class="t"><span class="v">戰鬥：對上 ${esc(seatName(t.combat.opponent))}</span><small>${esc(outcomeText(t.combat))}</small></span></li>`);
+  }
+  $('actions').innerHTML = items.join('');
+  let on = null;
+  for (const li of $('actions').children) if (+li.dataset.tick <= pos) on = li;
+  if (on) { on.classList.add('on'); on.scrollIntoView({block:'nearest'}); }
+}
+function renderTurns(k) {
+  $('turns').innerHTML = R.turns.map((t, ti) =>
+    `<button class="${t.combat ? t.combat.result : ''}${ti === k.ti ? ' on' : ''}" data-turn="${ti}"
+       title="${t.combat ? esc('對上 ' + seatName(t.combat.opponent) + '：' + outcomeText(t.combat)) : ''}">${t.turn === 0 ? '選角' : t.turn}</button>`).join('');
+}
+function banner(html, sub = '') { $('banner').innerHTML = `${html}${sub ? `<span class="sub">${sub}</span>` : ''}`; }
+
+// ---------- one tick ----------
+function show(p, animate) {
+  pos = Math.max(0, Math.min(ticks.length - 1, p));
+  token++;
+  const k = ticks[pos], t = R.turns[k.ti];
+  $('scrub').value = pos;
+  renderBug(k); renderTurns(k); renderLobby(k); renderActions(k);
+  const who = esc(seatName(R.seat));
+  if (k.k === 'start') {
+    banner(t.turn === 0 ? `${who}：選英雄` : `${who}：第 ${t.turn} 回合開始`, '招募階段');
+    renderRecruit(t.start);
+  } else if (k.k === 'step') {
+    const s = t.steps[k.si], pre = stateAt(k.ti, k.si - 1), post = s.after || pre;
+    banner(`${thumb(s.card)} ${esc(stepText(s))}`, `第 ${k.si + 1} / ${t.steps.length} 個動作`);
+    const index = +(s.name.match(/\d+/) || [-1])[0];
+    const mark = ZONE[s.kind] && s.card ? {zone: ZONE[s.kind], index, cls: s.kind === 'Sell' ? 'sell' : s.kind.toLowerCase(), tag: VERB[s.kind]} : null;
+    if (animate && mark) { renderRecruit(pre, mark); later(700, () => renderRecruit(post, null, pre)); }
+    else renderRecruit(post, null, pre);
+  } else if (k.k === 'frame') {
+    banner(`第 ${t.turn} 回合戰鬥`, `第 ${k.fi + 1} / ${t.combat.frames.length} 格`);
+    renderFrame(t, k.fi, animate);
+  } else {
+    banner(`第 ${t.turn} 回合戰鬥結束`, esc(RESULT[t.combat.result]));
+    renderResult(t);
+  }
+  const u = new URL(location); u.searchParams.set('game', G.id); u.searchParams.set('seat', R.seat); u.searchParams.set('turn', t.turn);
+  history.replaceState(null, '', u);
+}
+function setPlaying(on) {
+  playing = on; $('play').textContent = on ? '⏸ 暫停' : '▶ 播放';
+  clearTimeout(timer);
+  if (on) schedule();
+}
+function schedule() {
+  clearTimeout(timer);
+  if (!playing) return;
+  const wait = {start: 1100, step: 1700, frame: 1700, result: 2000}[ticks[pos].k] / speed;
+  timer = setTimeout(() => {
+    if (pos >= ticks.length - 1) { setPlaying(false); return; }
+    show(pos + 1, true); schedule();
+  }, wait);
+}
+function step(d) { setPlaying(false); show(pos + d, d > 0); }
+function jumpTurn(ti) { setPlaying(false); show(turnTick[Math.max(0, Math.min(R.turns.length - 1, ti))], false); }
+
+// ---------- loading ----------
+function fail(text) { $('app').hidden = true; $('msg').hidden = false; $('msg').textContent = text; }
+async function loadSeat(seat, turn) {
+  setPlaying(false);
+  $('msg').hidden = false; $('msg').textContent = '重算這場對局中，第一次要幾秒…';
+  try {
+    R = await get(`/api/games/${G.id}/replay?seat=${seat}`);
+  } catch (e) {
+    return fail(e.status === 409 ? '這場對局是舊規則版本打的，現在的模擬器重播不出來。' : '讀不到這場對局的回放，稍後再試。');
+  }
+  buildTicks();
+  fullHealth = Math.max(30, ...R.turns.flatMap(t => (t.lobby || []).map(r => r.health + (r.armor || 0))));
+  if (!ticks.length) return fail('這個席位沒有任何紀錄。');
+  $('msg').hidden = true; $('app').hidden = false;
+  let ti = R.turns.findIndex(t => t.turn === turn);
+  if (ti < 0) ti = Math.min(1, R.turns.length - 1);
+  show(turnTick[ti], false);
+}
+async function loadGame(id, seat, turn) {
+  try { G = await get('/api/games/' + id); } catch (e) { return fail(`找不到第 ${id} 場對局。`); }
+  const bots = G.seats.filter(s => s.bot).sort((a, b) => a.placement - b.placement);
+  $('gameinfo').textContent = `${G.mode === 'ranked' ? '排名' : '練習'} · ${G.turns} 回合 · ${new Date(G.endedAt).toLocaleString()}`;
+  if ([...$('gamesel').options].some(o => +o.value === G.id)) $('gamesel').value = G.id;
+  if (seat == null || !(seat >= 0 && seat < 8)) seat = (bots[0] || [...G.seats].sort((a, b) => a.placement - b.placement)[0]).seat;
+  await loadSeat(seat, turn);
+}
+async function init() {
+  $('art').checked = art; document.body.classList.toggle('noart', !art);
+  const q = new URLSearchParams(location.search);
+  let games = [];
+  try { games = await get('/api/games?limit=50'); } catch (e) { return fail('讀不到伺服器。'); }
+  if (!games.length) return fail('還沒有任何對局。讓 bot 上來打一場之後，這裡就會出現最新的一場。');
+  const wanted = q.get('game');
+  $('gamesel').innerHTML = games.map(g => {
+    const bots = g.seats.filter(s => s.bot).sort((a, b) => a.placement - b.placement).map(s => `${s.bot} 第${s.placement}名`).join('、');
+    return `<option value="${g.id}">#${g.id} ${g.mode === 'ranked' ? '排名' : '練習'}　${esc(bots)}</option>`;
+  }).join('');
+  if (wanted && !games.some(g => String(g.id) === wanted)) $('gamesel').insertAdjacentHTML('afterbegin', `<option value="${esc(wanted)}">#${esc(wanted)}</option>`);
+  const num = v => v == null || v === '' ? null : +v;
+  await loadGame(wanted || games[0].id, num(q.get('seat')), num(q.get('turn')));  // no ?game= means the newest one
+}
+
+$('gamesel').addEventListener('change', e => loadGame(e.target.value, null, null));
+$('lobby').addEventListener('click', e => { const s = e.target.closest('.seat'); if (s) loadSeat(+s.dataset.seat, R.turns[ticks[pos].ti].turn); });
+$('lobby').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.click(); });
+$('actions').addEventListener('click', e => { const li = e.target.closest('li'); if (li) { setPlaying(false); show(+li.dataset.tick, true); } });
+$('turns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) jumpTurn(+b.dataset.turn); });
+$('play').addEventListener('click', () => { if (!playing && pos >= ticks.length - 1) show(0, false); setPlaying(!playing); });
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+$('pturn').addEventListener('click', () => jumpTurn(ticks[pos].ti - 1));
+$('nturn').addEventListener('click', () => jumpTurn(ticks[pos].ti + 1));
+$('scrub').addEventListener('input', e => { setPlaying(false); show(+e.target.value, false); });
+$('speed').addEventListener('change', e => { speed = +e.target.value; if (playing) schedule(); });
+$('art').addEventListener('change', e => { art = e.target.checked; localStorage.setItem('bg-art', art ? '1' : '0'); document.body.classList.toggle('noart', !art); if (R) show(pos, false); });
+$('share').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(location.href); $('share').textContent = '已複製'; } catch (e) { $('share').textContent = '請從網址列複製'; }
+  setTimeout(() => $('share').textContent = '複製連結', 1500);
+});
+document.addEventListener('keydown', e => {
+  if (!R || e.target.matches('input, select, button') && e.key === ' ') return;
+  if (e.target.matches('select, input[type=range]')) return;
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+  else if (e.key === 'ArrowRight') step(1);
+  else if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === 'ArrowDown') { e.preventDefault(); jumpTurn(ticks[pos].ti + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); jumpTurn(ticks[pos].ti - 1); }
+});
+init();
+</script>
+</body>
+</html>

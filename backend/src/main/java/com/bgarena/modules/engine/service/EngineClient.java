@@ -76,8 +76,25 @@ public class EngineClient {
         call("DELETE", "/games/" + gameId, null);
     }
 
+    /**
+     * What the replay page shows for one seat of a finished game. seedAndLog is the stored
+     * {"seed":..,"log":..} text. The engine re-runs the whole game, so this may take seconds.
+     */
+    public JsonNode replaySeat(String seedAndLog, int seat) {
+        return call("POST", "/replay/seats/" + seat, seedAndLog, Duration.ofSeconds(60));
+    }
+
+    /** Per turn and seat: board strength, opponent, result, tier, health, running bonuses. */
+    public JsonNode summary(String seedAndLog) {
+        return call("POST", "/replay/summary", seedAndLog, Duration.ofSeconds(60));
+    }
+
     private JsonNode call(String method, String path, String body) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(10));
+        return call(method, path, body, Duration.ofSeconds(10));
+    }
+
+    private JsonNode call(String method, String path, String body, Duration timeout) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout);
         if (body == null) {
             b.method(method, HttpRequest.BodyPublishers.noBody());
         } else {
