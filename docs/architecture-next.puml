@@ -1,0 +1,34 @@
+@startuml architecture-next
+!pragma layout smetana
+skinparam shadowing false
+skinparam defaultFontName "Microsoft JhengHei"
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+skinparam database {
+  BackgroundColor #F3F6FA
+  BorderColor #444444
+}
+title 下一步的架構（還沒做；後端要開第二份時才需要）
+
+actor "Bot" as bot
+actor "瀏覽器" as web
+rectangle "入口（Ingress / 負載平衡）\n同一個 bot 固定送到同一個後端" as lb
+rectangle "backend-A" as a
+rectangle "backend-B" as b
+database "Redis\n排隊名單、哪個 bot 在哪個後端、\n登入次數限制" as redis
+database "PostgreSQL" as db
+rectangle "engine ×N\n（Kubernetes StatefulSet：\n每個有固定名稱）" as eng
+
+bot --> lb
+web --> lb
+lb --> a
+lb --> b
+a --> redis
+b --> redis
+a --> db
+b --> db
+a --> eng
+b --> eng
+@enduml

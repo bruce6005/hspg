@@ -31,7 +31,7 @@ public abstract class ArenaTest {
         r.add("arena.bot-keys", keys::toString);
         r.add("arena.invite-code", () -> INVITE);
         r.add("arena.lobby-wait-ms", () -> 100);
-        r.add("spring.datasource.url", () -> "jdbc:h2:mem:arena-test;DB_CLOSE_DELAY=-1");
+        r.add("spring.datasource.url", () -> "jdbc:h2:mem:arena-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
     }
 
     protected int port() {

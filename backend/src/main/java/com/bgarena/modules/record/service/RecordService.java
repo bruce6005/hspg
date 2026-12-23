@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -13,6 +14,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.bgarena.modules.auth.model.Bot;
+import com.bgarena.modules.auth.repository.BotRepository;
 import com.bgarena.modules.engine.service.EngineClient;
 import com.bgarena.modules.record.dto.Dtos.BotGame;
 import com.bgarena.modules.record.dto.Dtos.GameRow;
@@ -37,8 +40,11 @@ public class RecordService {
     private final GameRecordRepository games;
     private final SeatRecordRepository seats;
     private final EngineClient engine;
+    private final BotRepository bots;
 
-    public RecordService(GameRecordRepository games, SeatRecordRepository seats, EngineClient engine) {
+    public RecordService(GameRecordRepository games, SeatRecordRepository seats, EngineClient engine,
+            BotRepository bots) {
+        this.bots = bots;
         this.games = games;
         this.seats = seats;
         this.engine = engine;
@@ -96,8 +102,12 @@ public class RecordService {
             String actionLog, List<SeatResult> results) {
         int botSeats = (int) results.stream().filter(r -> r.bot() != null).count();
         GameRecord g = new GameRecord(tableId, mode, seed, startedAt, endedAt, turns, botSeats, actionLog);
+        Map<String, Bot> byName = new HashMap<>();
+        for (Bot b : bots.findByNameIn(results.stream().map(SeatResult::bot).filter(n -> n != null).toList())) {
+            byName.put(b.getName(), b);
+        }
         for (SeatResult r : results) {
-            g.getSeats().add(new SeatRecord(g, r.seat(), r.bot(), r.placement(), r.hero(), r.heroZh(), r.timeouts(),
+            g.getSeats().add(new SeatRecord(g, r.seat(), byName.get(r.bot()), r.placement(), r.hero(), r.heroZh(), r.timeouts(),
                     r.takenOverRounds()));
         }
         return games.save(g).getId();
@@ -109,8 +119,8 @@ public class RecordService {
         Map<String, List<Integer>> places = new TreeMap<>();
         Map<String, int[]> faults = new TreeMap<>();
         for (SeatRecord s : seats.findBotSeats(minBots)) {
-            places.computeIfAbsent(s.getBot(), k -> new ArrayList<>()).add(s.getPlacement());
-            int[] f = faults.computeIfAbsent(s.getBot(), k -> new int[2]);
+            places.computeIfAbsent(s.getBotName(), k -> new ArrayList<>()).add(s.getPlacement());
+            int[] f = faults.computeIfAbsent(s.getBotName(), k -> new int[2]);
             f[0] += s.getTimeouts();
             f[1] += s.getTakenOverRounds();
         }
@@ -153,7 +163,7 @@ public class RecordService {
     }
 
     private static GameRow toRow(GameRecord g) {
-        List<SeatRow> rows = g.getSeats().stream().map(s -> new SeatRow(s.getSeat(), s.getBot(), s.getPlacement(),
+        List<SeatRow> rows = g.getSeats().stream().map(s -> new SeatRow(s.getSeat(), s.getBotName(), s.getPlacement(),
                 s.getHero(), s.getHeroZh(), s.getTimeouts(), s.getTakenOverRounds())).toList();
         return new GameRow(g.getId(), g.getTableId(), g.getMode(), g.getSeed(), g.getStartedAt(), g.getEndedAt(),
                 Duration.between(g.getStartedAt(), g.getEndedAt()).toMillis() / 1000.0, g.getTurns(), g.getBotSeats(),

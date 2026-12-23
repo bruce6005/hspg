@@ -10,7 +10,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
@@ -45,15 +44,14 @@ public class GameRecord {
     private int botSeats;
 
     /** [[seat, action], ...] in the order applied; with the seed it replays the game. */
-    @Lob
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String actionLog;
 
     /**
      * What the engine's /replay/summary answered for this game, kept so it is computed once.
      * Null until first asked for.
      */
-    @Lob
+    @Column(columnDefinition = "text")
     private String summary;
 
     @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true)

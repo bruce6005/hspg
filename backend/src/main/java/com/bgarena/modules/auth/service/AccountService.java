@@ -90,7 +90,7 @@ public class AccountService {
         } catch (DataIntegrityViolationException e) {
             throw new Refused(Refusal.NAME_TAKEN); // someone took the name a moment ago
         }
-        return openSession(name);
+        return openSession(bot);
     }
 
     @Transactional
@@ -102,7 +102,7 @@ public class AccountService {
             throw new Refused(Refusal.BAD_LOGIN);
         }
         sessions.deleteByExpiresAtBefore(Instant.now());
-        return openSession(bot.getName());
+        return openSession(bot);
     }
 
     /** The bot name this session token belongs to. */
@@ -113,7 +113,7 @@ public class AccountService {
         }
         return sessions.findByTokenHash(BotService.hash(token))
                 .filter(s -> s.getExpiresAt().isAfter(Instant.now()))
-                .map(Session::getBot);
+                .map(s -> s.getBot().getName());
     }
 
     public void logout(String token) {
@@ -131,7 +131,7 @@ public class AccountService {
         return key;
     }
 
-    private String openSession(String bot) {
+    private String openSession(Bot bot) {
         String token = randomToken();
         sessions.save(new Session(BotService.hash(token), bot, Instant.now().plus(SESSION_LIFE)));
         return token;

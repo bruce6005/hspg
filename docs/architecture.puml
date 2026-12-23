@@ -1,0 +1,53 @@
+@startuml architecture
+!pragma layout smetana
+skinparam shadowing false
+skinparam defaultFontName "Microsoft JhengHei"
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+skinparam database {
+  BackgroundColor #F3F6FA
+  BorderColor #444444
+}
+title bg-arena 現在的架構（一台機器，Docker Compose）
+
+actor "Bot\n（使用者的程式）" as bot
+actor "瀏覽器" as web
+
+rectangle "backend ×1\nSpring Boot（Java 17）" as be {
+  rectangle "PlayHandler\nWebSocket /play" as ws
+  rectangle "Lobby\n配對、連線名單" as lobby
+  rectangle "Table ×N\n一桌一條執行緒" as table
+  rectangle "REST API\n帳號、排行、回放" as rest
+}
+
+rectangle "engine-1" as e1
+rectangle "engine-2" as e2
+rectangle "engine-3" as e3
+rectangle "engine-4" as e4
+database "PostgreSQL\nbots, sessions,\ngames, seats" as db
+
+bot --> ws : WebSocket（JSON）
+web --> rest : HTTPS
+ws --> lobby
+lobby --> table : 開桌
+table --> e1 : HTTP
+table --> e2
+table --> e3
+table --> e4
+table --> db : 對局結束寫一次
+rest --> db
+rest --> e1 : 回放重算
+
+note bottom of e2
+  FastAPI（Python）+ taverngym 規則
+  對局放在行程的記憶體裡
+  同一場對局永遠送到開局的那一個
+end note
+note right of lobby
+  還在後端記憶體裡的狀態：
+  誰連著、誰在排隊、哪一桌
+  所以後端只能有一個
+end note
+@enduml

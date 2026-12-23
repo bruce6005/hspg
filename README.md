@@ -93,9 +93,10 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 | `ARENA_LOBBY_WAIT_MS` | 2000 | 人數夠了之後再等多久 |
 | `ARENA_RANKED_MAX_WAIT_SECONDS` | 30 | 等這麼久還沒湊滿就補內建 bot 開桌 |
 | `ARENA_PING_SECONDS` | 20 | 心跳間隔 |
-| `ARENA_ENGINE_URL` | `http://127.0.0.1:8090` | 引擎的內部位址 |
+| `ARENA_ENGINE_URL` | `http://127.0.0.1:8090` | 引擎的內部位址。用逗號列出多個，對局會輪流分給它們 |
 | `ARENA_PORT` | 8080 | Docker 對外的埠（只有 compose 用） |
-| `SPRING_DATASOURCE_URL` | H2 檔案資料庫 | 資料庫連線 |
+| `SPRING_DATASOURCE_URL` | 本機的 H2 檔案 | 資料庫連線。Docker Compose 會設成 PostgreSQL |
+| `ARENA_DB_PASSWORD` | `arena-local`（只限本機） | PostgreSQL 的密碼。正式部署必須自己設 |
 
 ## 帳號與金鑰
 
@@ -146,11 +147,19 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 ## 測試與 CI
 
+設計上的每個決定和壓測數字在 [docs/design.md](docs/design.md)。
+
+| 層 | 怎麼跑 | 測什麼 |
+|---|---|---|
+| 後端（22 個） | `cd backend && ./mvnw verify` | 啟動整個後端，從外面用 WebSocket 和 HTTP 打它：連線協定、過期和不合法的動作、斷線重連、回合限制、註冊登入、金鑰更換、對局記錄。引擎用一個假的 HTTP 服務代替，所以每場只有三回合、結果固定 |
+| 引擎（7 個） | 見下方指令 | 規則服務的 HTTP 介面 |
+| 壓測 | `python bots/loadtest.py --bots 100` | 同時很多桌時的回應時間（見設計文件第 5 節） |
+
 ```bash
 docker run --rm --user root bg-arena-engine:local sh -c "pip install -q pytest httpx && python -m pytest -q tests"
 ```
 
-推上 GitHub 後 `.github/workflows/ci.yaml` 會建置引擎映像並在映像裡跑測試、編譯後端；`main` 分支通過後把兩個映像推到 GitHub 容器倉庫（ghcr.io）。
+推上 GitHub 後 `.github/workflows/ci.yaml` 會建置引擎映像並在映像裡跑測試、跑後端測試；`main` 分支通過後把兩個映像推到 GitHub 容器倉庫（ghcr.io）。
 
 ## 部署
 

@@ -22,26 +22,50 @@ services:
     expose:
       - "8090"
 
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: arena
+      POSTGRES_USER: arena
+      POSTGRES_PASSWORD: ${ARENA_DB_PASSWORD:?set ARENA_DB_PASSWORD in .env}
+    # Small settings for a 1 GB machine. Not published: only the backend reaches it.
+    command: postgres -c shared_buffers=32MB -c max_connections=20
+    volumes:
+      - arena_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arena -d arena"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   backend:
     image: ghcr.io/bruce6005/hspg-backend:${ARENA_TAG:-latest}
     restart: unless-stopped
     depends_on:
-      - engine
+      db:
+        condition: service_healthy
+      engine:
+        condition: service_started
     environment:
+      # One engine: this machine has one core. With more cores, add engine services and list
+      # their addresses here, separated by commas (see the docker-compose.yml one folder up).
       ARENA_ENGINE_URL: http://engine:8090
       # Either may be empty, but with both empty nobody can ever connect a bot.
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
       ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
-      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/arena
+      SPRING_DATASOURCE_USERNAME: arena
+      SPRING_DATASOURCE_PASSWORD: ${ARENA_DB_PASSWORD}
       # Keep the JVM small enough for a 1 GB machine.
       JAVA_TOOL_OPTIONS: ${ARENA_JAVA_OPTS:--Xmx256m -XX:+UseSerialGC}
     expose:
       - "8080"
-    volumes:
-      - arena_data:/data
 
 volumes:
+  # arena_data held the H2 file of versions before PostgreSQL. It is kept, not read.
   arena_data:
+  arena_db:
   caddy_data:
   caddy_config:
