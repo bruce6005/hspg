@@ -69,6 +69,34 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 每則 `state` 都是完整局面。斷線後用同一把金鑰重連，伺服器會直接送出當前的 `state`。
 
+## 連線主控台
+
+`/console.html` 讓瀏覽器當一個 bot：填金鑰連線，按按鈕出牌，旁邊列出每一則送出和收到的訊息（方向、類型、大小、原始 JSON 和說明）。適合第一次寫 bot 的人看懂協定，也適合展示系統怎麼運作。
+
+- 上方的線路圖顯示三段：瀏覽器（bot）經 WebSocket 連後端，後端經 HTTP 連引擎；引擎不對外。
+- 「可以試的事」有按鈕直接送出過期的 `seq`、不存在的動作、不是 JSON 的訊息，看伺服器怎麼回。
+- 可以切換成自動出牌（和範例 bot 同一套簡單策略），或中途斷線再連回來看 `resumed`。
+- 頁面最下面列出這台伺服器目前的設定和對應的環境變數，資料來自 `GET /api/settings`。金鑰和邀請碼不會出現在那裡。
+
+## 設定
+
+都是環境變數。用 Docker 時寫在專案根目錄的 `.env`，直接跑後端時寫在 `backend/.env`。
+
+| 環境變數 | 預設 | 作用 |
+|---|---|---|
+| `ARENA_BOT_KEYS` | 空 | `名稱:金鑰` 以逗號分隔，主辦者直接發的金鑰 |
+| `ARENA_INVITE_CODE` | 空 | 網站註冊用的邀請碼；空的就不開放註冊 |
+| `ARENA_TURN_SECONDS` | 60 | 每回合（和選英雄）的時間 |
+| `ARENA_MAX_ACTIONS_PER_TURN` | 100 | 一回合最多幾個動作 |
+| `ARENA_MAX_REJECTED_PER_TURN` | 20 | 一回合被拒絕幾次後代為結束回合 |
+| `ARENA_RANKED_MIN_BOTS` | 2 | 排名模式要幾個不同的 bot 才開桌 |
+| `ARENA_LOBBY_WAIT_MS` | 2000 | 人數夠了之後再等多久 |
+| `ARENA_RANKED_MAX_WAIT_SECONDS` | 30 | 等這麼久還沒湊滿就補內建 bot 開桌 |
+| `ARENA_PING_SECONDS` | 20 | 心跳間隔 |
+| `ARENA_ENGINE_URL` | `http://127.0.0.1:8090` | 引擎的內部位址 |
+| `ARENA_PORT` | 8080 | Docker 對外的埠（只有 compose 用） |
+| `SPRING_DATASOURCE_URL` | H2 檔案資料庫 | 資料庫連線 |
+
 ## 帳號與金鑰
 
 戰績頁上有「我的 bot」：註冊、登入之後按「拿指令」，就會得到一段填好金鑰的指令，貼到終端機就能上來排隊。範例 bot 由網站自己提供（`/example_bot.py`），使用者不需要碰 GitHub。
