@@ -2,7 +2,11 @@ package com.bgarena.modules.match.service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +29,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * A round (the hero pick, then each recruit turn) is simultaneous: every seat acts on its own
  * until it ends its turn, the engine resolves combat when the last one has, and the turn number
  * moves on. Each round has one deadline shared by all seats.
+ *
+ * In a duel one bot plays several seats over its one connection. Its states are numbered together,
+ * so the seq an action quotes also says which seat it is for.
  */
 public class Table implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(Table.class);
@@ -35,10 +42,10 @@ public class Table implements Runnable {
     public sealed interface Event permits ActionEvent, ReconnectEvent {
     }
 
-    public record ActionEvent(int seat, long seq, int action) implements Event {
+    public record ActionEvent(String bot, long seq, int action) implements Event {
     }
 
-    public record ReconnectEvent(int seat) implements Event {
+    public record ReconnectEvent(String bot) implements Event {
     }
 
     static final class Seat {
@@ -68,6 +75,8 @@ public class Table implements Runnable {
     private final Lobby lobby;
     private final RecordService records;
     private final ArenaProperties props;
+    private final Map<String, Long> lastSeq = new HashMap<>(); // per bot, over all its seats
+    private final int turnSeconds;
     private final Instant startedAt = Instant.now();
     private String gameId;
     private long deadline;
@@ -81,6 +90,12 @@ public class Table implements Runnable {
         this.lobby = lobby;
         this.records = records;
         this.props = props;
+        // The seats of one bot are asked one after another, so it gets its time once per seat.
+        int perBot = 1;
+        for (String b : botsBySeat) {
+            perBot = b == null ? perBot : Math.max(perBot, Collections.frequency(botsBySeat, b));
+        }
+        this.turnSeconds = props.turnSeconds() * perBot;
         for (int i = 0; i < SEATS; i++) {
             seats[i] = new Seat(i, botsBySeat.get(i));
         }
@@ -90,14 +105,14 @@ public class Table implements Runnable {
 
     public void offer(Event e) { events.add(e); }
 
-    /** The seat this bot is still playing, or -1. */
-    public int seatOf(String bot) {
+    /** Whether this bot still plays at least one seat here. */
+    public boolean hasSeat(String bot) {
         for (Seat s : seats) {
             if (bot.equals(s.bot) && !s.finished) {
-                return s.index;
+                return true;
             }
         }
-        return -1;
+        return false;
     }
 
     @Override
@@ -128,11 +143,13 @@ public class Table implements Runnable {
     private void play() throws InterruptedException {
         gameId = engine.create(seed).get("id").asText();
         log.info("table {} started: mode={} seed={} seats={}", tableId, mode, seed, seatNames());
-        for (Seat s : humans()) {
+        for (List<Seat> own : seatsByBot().values()) {
             ObjectNode m = msg("game_start");
-            m.put("seat", s.index).put("mode", mode).put("seed", seed).put("turn_seconds", props.turnSeconds());
+            m.put("seat", own.get(0).index).put("mode", mode).put("seed", seed).put("turn_seconds", turnSeconds);
+            ArrayNode mine = m.putArray("your_seats");
+            own.forEach(s -> mine.add(s.index));
             m.set("seats", seatNames());
-            send(s, m);
+            send(own.get(0), m);
         }
 
         int round = -1;
@@ -146,7 +163,7 @@ public class Table implements Runnable {
             int turn = st.get("turn").asInt();
             if (turn != round) {
                 round = turn;
-                deadline = System.currentTimeMillis() + props.turnSeconds() * 1000L;
+                deadline = System.currentTimeMillis() + turnSeconds * 1000L;
                 for (Seat s : seats) {
                     s.actions = 0;
                     s.rejected = 0;
@@ -181,7 +198,7 @@ public class Table implements Runnable {
                     if (needs(st, s)) {
                         engine.forceEnd(gameId, s.index);
                         s.timeouts++;
-                        send(s, msg("turn_forced").put("turn", turn).put("reason", "time limit reached"));
+                        send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "time limit reached"));
                     }
                 }
                 continue;
@@ -190,20 +207,29 @@ public class Table implements Runnable {
             if (e instanceof ActionEvent a) {
                 onAction(a, st, turn);
             } else if (e instanceof ReconnectEvent r) {
-                seats[r.seat()].dirty = true;
+                for (Seat s : seats) {
+                    s.dirty |= r.bot().equals(s.bot);
+                }
             }
         }
     }
 
     private void onAction(ActionEvent a, JsonNode st, int turn) {
-        Seat s = seats[a.seat()];
-        if (!needs(st, s) || s.botThisRound) {
-            send(s, msg("rejected").put("seq", a.seq()).put("reason", "it is not your move right now"));
-            return;
+        Seat s = null;
+        List<String> open = new ArrayList<>(); // the states this bot could answer now
+        for (Seat own : seatsByBot().getOrDefault(a.bot(), List.of())) {
+            if (needs(st, own) && !own.botThisRound) {
+                open.add(String.valueOf(own.seq));
+                s = own.seq == a.seq() ? own : s;
+            }
         }
-        if (a.seq() != s.seq) {
-            send(s, msg("rejected").put("seq", a.seq())
-                    .put("reason", "stale: this answers state " + a.seq() + " but the current state is " + s.seq));
+        if (s == null) {
+            String why = open.isEmpty() ? "it is not your move right now"
+                    : "stale: this answers state " + a.seq() + " but the current state is " + String.join(" or ", open);
+            Conn c = lobby.conn(a.bot());
+            if (c != null) {
+                c.send(msg("rejected").put("seq", a.seq()).put("reason", why));
+            }
             return;
         }
         try {
@@ -213,7 +239,7 @@ public class Table implements Runnable {
             send(s, msg("rejected").put("seq", a.seq()).put("reason", refused.getMessage()));
             if (s.rejected >= props.maxRejectedPerTurn()) {
                 engine.forceEnd(gameId, s.index);
-                send(s, msg("turn_forced").put("turn", turn).put("reason", "too many rejected actions"));
+                send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "too many rejected actions"));
             }
             return;
         }
@@ -221,7 +247,7 @@ public class Table implements Runnable {
         s.dirty = true;
         if (s.actions >= props.maxActionsPerTurn()) {
             engine.forceEnd(gameId, s.index);
-            send(s, msg("turn_forced").put("turn", turn).put("reason", "action limit reached"));
+            send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "action limit reached"));
         }
     }
 
@@ -230,7 +256,7 @@ public class Table implements Runnable {
         if (!seat.get("needs_action").asBoolean()) {
             return;
         }
-        s.seq++;
+        s.seq = lastSeq.merge(s.bot, 1L, Long::sum);
         ObjectNode m = msg("state");
         m.put("seat", s.index).put("seq", s.seq).put("turn", seat.get("turn").asInt());
         m.put("phase", seat.get("view").path("phase").asText());
@@ -247,11 +273,32 @@ public class Table implements Runnable {
         for (Seat s : humans()) {
             int place = st.get("placements").get(s.index).asInt();
             if (!s.finished && place != 0) {
-                send(s, msg("game_over").put("placement", place).put("turn", st.get("turn").asInt()));
                 s.finished = true;
-                lobby.release(s.bot, this);
+                if (!hasSeat(s.bot)) { // the bot's last seat: now its whole result is known
+                    send(s, result(s.bot, st));
+                    lobby.release(s.bot, this);
+                }
             }
         }
+    }
+
+    private ObjectNode result(String bot, JsonNode st) {
+        ObjectNode m = msg("game_over").put("turn", st.get("turn").asInt());
+        List<Seat> own = seatsByBot().get(bot);
+        if (own.size() == 1) {
+            return m.put("placement", st.get("placements").get(own.get(0).index).asInt());
+        }
+        int sum = 0;
+        ArrayNode places = m.putArray("placements");
+        for (Seat s : own) {
+            int p = st.get("placements").get(s.index).asInt();
+            places.add(p);
+            sum += p;
+        }
+        double average = (double) sum / own.size();
+        double middle = (SEATS + 1) / 2.0; // both sides average this when they are equal
+        m.put("average", average);
+        return m.put("result", average < middle ? "win" : average > middle ? "loss" : "draw");
     }
 
     private void finish(JsonNode st) {
@@ -274,13 +321,13 @@ public class Table implements Runnable {
     }
 
     private void abort(String reason) {
-        for (Seat s : humans()) {
-            if (!s.finished) {
-                send(s, msg("game_aborted").put("reason", reason));
-                s.finished = true;
-                lobby.release(s.bot, this);
+        seatsByBot().forEach((bot, own) -> {
+            if (hasSeat(bot)) {
+                send(own.get(0), msg("game_aborted").put("reason", reason));
+                own.forEach(s -> s.finished = true);
+                lobby.release(bot, this);
             }
-        }
+        });
     }
 
     private static boolean needs(JsonNode st, Seat s) {
@@ -293,6 +340,14 @@ public class Table implements Runnable {
             if (s.bot != null) {
                 out.add(s);
             }
+        }
+        return out;
+    }
+
+    private Map<String, List<Seat>> seatsByBot() {
+        Map<String, List<Seat>> out = new LinkedHashMap<>();
+        for (Seat s : humans()) {
+            out.computeIfAbsent(s.bot, b -> new ArrayList<>()).add(s);
         }
         return out;
     }

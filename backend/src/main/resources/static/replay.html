@@ -559,7 +559,7 @@ async function loadSeat(seat, turn) {
 async function loadGame(id, seat, turn) {
   try { G = await get('/api/games/' + id); } catch (e) { return fail(`找不到第 ${id} 場對局。`); }
   const bots = G.seats.filter(s => s.bot).sort((a, b) => a.placement - b.placement);
-  $('gameinfo').textContent = `${G.mode === 'ranked' ? '排名' : '練習'} · ${G.turns} 回合 · ${new Date(G.endedAt).toLocaleString()}`;
+  $('gameinfo').textContent = `${{duel: '對打', ranked: '混戰'}[G.mode] || '練習'} · ${G.turns} 回合 · ${new Date(G.endedAt).toLocaleString()}`;
   if ([...$('gamesel').options].some(o => +o.value === G.id)) $('gamesel').value = G.id;
   if (seat == null || !(seat >= 0 && seat < 8)) seat = (bots[0] || [...G.seats].sort((a, b) => a.placement - b.placement)[0]).seat;
   await loadSeat(seat, turn);
@@ -573,7 +573,7 @@ async function init() {
   const wanted = q.get('game');
   $('gamesel').innerHTML = games.map(g => {
     const bots = g.seats.filter(s => s.bot).sort((a, b) => a.placement - b.placement).map(s => `${s.bot} 第${s.placement}名`).join('、');
-    return `<option value="${g.id}">#${g.id} ${g.mode === 'ranked' ? '排名' : '練習'}　${esc(bots)}</option>`;
+    return `<option value="${g.id}">#${g.id} ${{duel: '對打', ranked: '混戰'}[g.mode] || '練習'}　${esc(bots)}</option>`;
   }).join('');
   if (wanted && !games.some(g => String(g.id) === wanted)) $('gamesel').insertAdjacentHTML('afterbegin', `<option value="${esc(wanted)}">#${esc(wanted)}</option>`);
   const num = v => v == null || v === '' ? null : +v;

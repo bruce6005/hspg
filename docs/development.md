@@ -62,7 +62,7 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 | `ARENA_MAX_REJECTED_PER_TURN` | 20 | 一回合被拒絕幾次後代為結束回合 |
 | `ARENA_RANKED_MIN_BOTS` | 2 | 排名模式要幾個不同的 bot 才開桌 |
 | `ARENA_LOBBY_WAIT_MS` | 2000 | 人數夠了之後再等多久 |
-| `ARENA_RANKED_MAX_WAIT_SECONDS` | 30 | 等這麼久還沒湊滿就補內建 bot 開桌 |
+| `ARENA_RANKED_MAX_WAIT_SECONDS` | 0 | 混戰等這麼久還沒有第二個 bot，就和內建 bot 開桌。0 是一直等 |
 | `ARENA_PING_SECONDS` | 20 | 心跳間隔 |
 | `ARENA_ENGINE_URL` | `http://127.0.0.1:8090` | 引擎的內部位址。用逗號列出多個，對局會輪流分給它們 |
 | `ARENA_PORT` | 8080 | Docker 對外的埠（只有 compose 用） |
@@ -140,8 +140,8 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 | 層 | 怎麼跑 | 測什麼 |
 |---|---|---|
-| 後端（25 個） | `cd backend && ./mvnw verify` | 啟動整個後端，從外面用 WebSocket 和 HTTP 打它：連線協定、過期和不合法的動作、斷線重連、回合限制、註冊登入、金鑰更換、對局記錄。引擎用一個假的 HTTP 服務代替，所以每場只有三回合、結果固定 |
-| 引擎（7 個） | 見下方指令 | 規則服務的 HTTP 介面 |
+| 後端（27 個） | `cd backend && ./mvnw verify` | 啟動整個後端，從外面用 WebSocket 和 HTTP 打它：連線協定、過期和不合法的動作、斷線重連、回合限制、註冊登入、金鑰更換、對局記錄。引擎用一個假的 HTTP 服務代替，所以每場只有三回合、結果固定 |
+| 引擎（8 個） | 見下方指令 | 規則服務的 HTTP 介面 |
 | 壓測 | `python bots/loadtest.py --bots 100` | 同時很多桌時的回應時間（見設計文件第 5 節） |
 
 ```bash
@@ -154,4 +154,4 @@ docker run --rm --user root bg-arena-engine:local sh -c "pip install -q pytest h
 
 見 [deploy/README.md](../deploy/README.md)：正式環境用 CI 發佈的映像，前面放 Caddy 自動處理 HTTPS。bot 金鑰由環境變數 `ARENA_BOT_KEYS` 提供，不放進倉庫；`.env.example` 裡的 `dev-key-*` 只供本機測試。
 
-排名模式下，bot 等滿 30 秒仍湊不到第二個 bot 時，會直接和內建 bot 開桌（這種對局不計入預設排行榜）。
+對打（`duel`）的戰績在 `GET /api/duels`，不計入混戰排行榜。

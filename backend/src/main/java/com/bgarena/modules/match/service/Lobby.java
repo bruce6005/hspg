@@ -39,6 +39,7 @@ public class Lobby {
     private final Map<String, Conn> conns = new ConcurrentHashMap<>();
     private final Map<String, Table> seated = new ConcurrentHashMap<>();
     private final Set<String> waiting = new LinkedHashSet<>(); // guarded by this
+    private final Set<String> duelWaiting = new LinkedHashSet<>(); // guarded by this
     private boolean startPending; // guarded by this
     private final ExecutorService tables = Executors.newCachedThreadPool();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
@@ -72,14 +73,14 @@ public class Lobby {
             old.close("replaced");
         }
         Table t = seated.get(c.bot());
-        int seat = t == null ? -1 : t.seatOf(c.bot());
+        boolean resumed = t != null && t.hasSeat(c.bot());
         ObjectNode w = J.objectNode().put("type", "welcome").put("bot", c.bot());
         w.put("turn_seconds", props.turnSeconds()).put("max_actions_per_turn", props.maxActionsPerTurn());
-        w.put("ping_seconds", props.pingSeconds()).put("resumed", seat >= 0);
+        w.put("ping_seconds", props.pingSeconds()).put("resumed", resumed);
         c.send(w);
-        log.info("bot '{}' connected{}", c.bot(), seat >= 0 ? " and resumed table " + t.id() : "");
-        if (seat >= 0) {
-            t.offer(new Table.ReconnectEvent(seat));
+        log.info("bot '{}' connected{}", c.bot(), resumed ? " and resumed table " + t.id() : "");
+        if (resumed) {
+            t.offer(new Table.ReconnectEvent(c.bot()));
         }
     }
 
@@ -87,6 +88,7 @@ public class Lobby {
         if (conns.remove(c.bot(), c)) {
             synchronized (this) {
                 waiting.remove(c.bot());
+                duelWaiting.remove(c.bot());
             }
             log.info("bot '{}' disconnected", c.bot());
         }
@@ -101,7 +103,12 @@ public class Lobby {
             start("practice", List.of(c.bot()));
             return;
         }
+        if ("duel".equals(mode)) {
+            duel(c);
+            return;
+        }
         synchronized (this) {
+            duelWaiting.remove(c.bot());
             waiting.add(c.bot());
             c.send(J.objectNode().put("type", "queued").put("waiting", waiting.size())
                     .put("needed", props.rankedMinBots()));
@@ -109,20 +116,38 @@ public class Lobby {
                 startPending = true;
                 timer.schedule(() -> startRanked(null), props.lobbyWaitMs(), TimeUnit.MILLISECONDS);
             }
-            // Nobody else may come: after the maximum wait this bot plays against built-in bots.
-            String bot = c.bot();
-            timer.schedule(() -> startRanked(bot), props.rankedMaxWaitSeconds(), TimeUnit.SECONDS);
+            // Normally a bot waits until another one comes. With a maximum set, it then plays
+            // against built-in bots instead.
+            if (props.rankedMaxWaitSeconds() > 0) {
+                String bot = c.bot();
+                timer.schedule(() -> startRanked(bot), props.rankedMaxWaitSeconds(), TimeUnit.SECONDS);
+            }
         }
+    }
+
+    /** Two bots, four seats each. Waits as long as it takes: a duel without an opponent means nothing. */
+    private synchronized void duel(Conn c) {
+        waiting.remove(c.bot());
+        duelWaiting.add(c.bot());
+        c.send(J.objectNode().put("type", "queued").put("waiting", duelWaiting.size()).put("needed", 2));
+        duelWaiting.removeIf(b -> conn(b) == null);
+        if (duelWaiting.size() < 2) {
+            return;
+        }
+        List<String> two = duelWaiting.stream().limit(2).toList();
+        duelWaiting.removeAll(two);
+        List<String> bots = new ArrayList<>();
+        two.forEach(b -> bots.addAll(Collections.nCopies(Table.SEATS / 2, b)));
+        start("duel", bots);
     }
 
     public void action(Conn c, long seq, int action) {
         Table t = seated.get(c.bot());
-        int seat = t == null ? -1 : t.seatOf(c.bot());
-        if (seat < 0) {
+        if (t == null || !t.hasSeat(c.bot())) {
             c.send(J.objectNode().put("type", "rejected").put("seq", seq).put("reason", "you are not in a game"));
             return;
         }
-        t.offer(new Table.ActionEvent(seat, seq, action));
+        t.offer(new Table.ActionEvent(c.bot(), seq, action));
     }
 
     /**
@@ -183,7 +208,7 @@ public class Lobby {
 
     public int connectedCount() { return conns.size(); }
 
-    public synchronized int waitingCount() { return waiting.size(); }
+    public synchronized int waitingCount() { return waiting.size() + duelWaiting.size(); }
 
     public long liveTables() { return seated.values().stream().distinct().count(); }
 

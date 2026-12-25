@@ -146,7 +146,7 @@ const size = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB';
 const WHY = {
   hello: '第一則一定是 hello，帶金鑰。後端用金鑰的雜湊找出是哪個 bot。',
   welcome: '金鑰正確。resumed 為 true 表示你有一場還在進行的對局，接下來會直接收到 state。',
-  ready: '要求排進一桌。practice 立刻開桌；ranked 等到人數夠或等待時間到。',
+  ready: '要求排進一桌。practice 立刻開桌；ranked 等到有第二個 bot；duel 等到對手，各坐 4 席。',
   queued: '已在排隊。waiting 是現在等待的 bot 數，needed 是開桌需要的數量。',
   game_start: '開桌了。seat 是你的席位，seed 是這場的亂數種子；種子加上所有動作就能重播整場。',
   state: '輪到你決定。legal 是現在能做的動作，view 是你這個席位看得到的完整局面。回覆時要照抄 seq。',
@@ -330,7 +330,7 @@ const CFG = [
   ['maxRejectedPerTurn', 'ARENA_MAX_REJECTED_PER_TURN', v => v, '一個回合被拒絕幾次後，伺服器代為結束回合。'],
   ['rankedMinBots', 'ARENA_RANKED_MIN_BOTS', v => v, '排名模式要幾個不同的 bot 在等才開桌。'],
   ['lobbyWaitMs', 'ARENA_LOBBY_WAIT_MS', v => v + ' 毫秒', '人數夠了之後再等一下，讓更多 bot 進同一桌。'],
-  ['rankedMaxWaitSeconds', 'ARENA_RANKED_MAX_WAIT_SECONDS', v => v + ' 秒', '等這麼久還湊不滿就直接開，空位補內建 bot。'],
+  ['rankedMaxWaitSeconds', 'ARENA_RANKED_MAX_WAIT_SECONDS', v => v ? v + ' 秒' : '一直等', '等這麼久還沒有第二個 bot 就和內建 bot 開桌。0 是一直等到有人來。'],
   ['pingSeconds', 'ARENA_PING_SECONDS', v => v + ' 秒', '伺服器多久送一次心跳。'],
   ['openJoin', 'ARENA_OPEN_JOIN', v => v ? '開放' : '不開放', '不用註冊，取一個沒人用的名稱就能拿到金鑰。'],
   ['registrationOpen', 'ARENA_INVITE_CODE', v => v ? '已設定（開放註冊）' : '沒設定（不開放註冊）', '知道邀請碼的人可以在網站註冊。值不會顯示。'],

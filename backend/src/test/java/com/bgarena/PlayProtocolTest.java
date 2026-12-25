@@ -73,6 +73,83 @@ class PlayProtocolTest extends ArenaTest {
         }
     }
 
+    /** Ends every turn it is asked about until its game is over; returns the game_over message. */
+    private static JsonNode endEveryTurn(BotClient bot, java.util.Set<Integer> seatsAsked) {
+        while (true) {
+            JsonNode m = bot.next();
+            if (m.get("type").asText().equals("game_over")) {
+                return m;
+            }
+            assertThat(m.get("type").asText()).isEqualTo("state");
+            seatsAsked.add(m.get("seat").asInt());
+            bot.send("action", "seq", m.get("seq").asLong(), "action", 0);
+        }
+    }
+
+    @Test
+    void aDuelGivesTwoBotsFourSeatsEachOverOneConnection() throws Exception {
+        try (BotClient a = BotClient.hello(port(), key("t11")); BotClient b = BotClient.hello(port(), key("t12"))) {
+            a.send("ready", "mode", "duel");
+            assertThat(a.next("queued").get("needed").asInt()).isEqualTo(2);
+            assertThat(a.quietFor(300)).isTrue(); // never filled up with built-in bots
+            b.send("ready", "mode", "duel");
+            b.next("queued");
+
+            JsonNode start = a.next("game_start");
+            b.next("game_start");
+            assertThat(start.get("your_seats")).hasSize(4);
+            assertThat(start.get("turn_seconds").asInt()).isEqualTo(240);
+            java.util.Set<Integer> mine = new java.util.TreeSet<>();
+            start.get("your_seats").forEach(s -> mine.add(s.asInt()));
+            for (int i = 0; i < 8; i++) {
+                assertThat(start.get("seats").get(i).asText()).isEqualTo(mine.contains(i) ? "t11" : "t12");
+            }
+
+            java.util.Set<Integer> askedB = new java.util.TreeSet<>();
+            var other = java.util.concurrent.CompletableFuture.supplyAsync(() -> endEveryTurn(b, askedB));
+            java.util.Set<Integer> askedA = new java.util.TreeSet<>();
+            JsonNode overA = endEveryTurn(a, askedA);
+            JsonNode overB = other.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(askedA).isEqualTo(mine);
+            assertThat(askedB).hasSize(4).doesNotContainAnyElementsOf(mine);
+
+            // the fake engine puts seat n in place n + 1
+            double average = mine.stream().mapToInt(s -> s + 1).average().orElseThrow();
+            assertThat(overA.get("average").asDouble()).isEqualTo(average);
+            assertThat(overA.get("placements")).hasSize(4);
+            assertThat(overA.get("average").asDouble() + overB.get("average").asDouble()).isEqualTo(9.0);
+            assertThat(overA.get("result").asText())
+                    .isEqualTo(average < 4.5 ? "win" : average > 4.5 ? "loss" : "draw");
+
+            JsonNode duels = null;
+            for (int i = 0; i < 50 && (duels == null || duels.isEmpty()); i++) {
+                Thread.sleep(100); // the record is saved right after game_over
+                duels = json("/api/duels");
+            }
+            assertThat(duels).hasSize(1);
+            assertThat(duels.get(0).get("botA").asText()).isEqualTo("t11");
+            assertThat(duels.get(0).get("games").asInt()).isEqualTo(1);
+            assertThat(duels.get(0).get("avgA").asDouble()).isEqualTo(average);
+            assertThat(json("/api/leaderboard?minBots=1").findValuesAsText("bot")).doesNotContain("t11", "t12");
+        }
+    }
+
+    @Test
+    void aRankedBotWaitsForAnotherOneAndIsNotGivenBuiltInBotsInstead() throws Exception {
+        assertThat(json("/api/settings").get("rankedMaxWaitSeconds").asInt()).isZero();
+        try (BotClient a = BotClient.hello(port(), key("t11"))) {
+            a.send("ready", "mode", "ranked");
+            a.next("queued");
+            assertThat(a.quietFor(500)).isTrue();
+        }
+    }
+
+    private JsonNode json(String path) throws Exception {
+        return new ObjectMapper().readTree(HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port() + path)).build(),
+                HttpResponse.BodyHandlers.ofString()).body());
+    }
+
     @Test
     void anAnswerToAnOldStateIsRejectedAndNeverReachesTheEngine() {
         try (BotClient bot = BotClient.hello(port(), key("t3"))) {

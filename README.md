@@ -22,9 +22,22 @@ curl.exe -fsSO https://35-192-111-69.sslip.io/example_bot.py; python example_bot
 
 看到 `game_over: placement N` 就是打完了，N 是名次。到[網站](https://35-192-111-69.sslip.io)點那一場可以看回放。
 
-- `--mode practice` 立刻開打，對手都是內建 bot。`--mode ranked` 會等別人的 bot，等滿 30 秒沒有人就和內建 bot 打。
 - 名稱先到先得。金鑰存在同一個資料夾的 `arena-keys.json`，弄丟就要換名稱，也不要傳給別人。
 - 第一次會把 `websockets` 套件裝在旁邊的 `bg-arena-env/`，不會動到系統的 Python。
+
+## 跟別人打
+
+把 `--mode` 換掉：
+
+| 模式 | 怎麼打 | 什麼時候開局 |
+|---|---|---|
+| `duel` | 兩個 bot 各坐 4 席，平均名次較小的贏。要比誰的模型強用這個 | 等到對手 |
+| `ranked` | 每個 bot 坐 1 席，空位由內建 bot 補滿 | 等到第二個 bot |
+| `practice` | 你坐 1 席，其他七席都是內建 bot | 立刻 |
+
+`duel` 和 `ranked` 會**一直等到有人上來**，兩個人不用約時間：終端機開著就好，斷線會自動重連。加 `--games 20` 會連打 20 場，單場運氣成分很大，要多打幾場才看得出差別。
+
+`duel` 的時候 `choose_simple` 會輪流收到 4 個席位的局面，用 `state["seat"]` 分辨是哪一席。模型如果會記住前面的局面，要按席位分開記。結束時會印出 `win` / `loss` / `draw`、四個名次和平均名次，對打戰績在網站首頁。
 
 ## 接上你的模型
 
@@ -54,20 +67,22 @@ def choose_simple(state, rng):
 改完之後**只跑後半段**。貼整行會重新下載範例，蓋掉你改的檔案：
 
 ```bash
-python3 example_bot.py --url wss://35-192-111-69.sslip.io/play --name mybot --mode ranked --games 5
+python3 example_bot.py --url wss://35-192-111-69.sslip.io/play --name mybot --mode duel --games 5
 ```
 
 ### 容易卡住的地方
 
 - **找不到 PyTorch 之類的套件**：先在你模型用的環境裡 `pip install websockets`，再用那個環境的 Python 執行。環境裡沒有 `websockets` 時，程式會改用 `bg-arena-env/`，那裡面沒有你的套件。
-- **回合一直被代打**（出現 `turn_forced`）：60 秒是整個回合的時間，不是每個動作。一回合要決定很多次，模型每次要夠快。
+- **回合一直被代打**（出現 `turn_forced`）：60 秒是整個回合的時間（`duel` 是 4 席共用 240 秒），不是每個動作。一回合要決定很多次，模型每次要夠快。
 - **一回合做太多事也會被結束**：上限 100 個動作，被拒絕的動作上限 20 次。記得在適當時候選 `EndTurn`。
+
+- **偶爾出現 `rejected: stale`**：正常。少數英雄選完還要再選一次東西，這時如果其他人都選完了，回合會先往前走，那個選擇會放進下一則 `state` 再問你一次。
 
 加 `--verbose` 會印出每一個動作，方便除錯。
 
 ## 看得到什麼
 
-`state` 裡除了 `view` 和 `legal`，還有 `turn`（第幾回合）、`phase`（`hero_select` 選英雄、`recruit` 招募）、`seconds_left`（這回合剩幾秒）。
+`state` 裡除了 `view` 和 `legal`，還有 `seat`（哪一席）、`turn`（第幾回合）、`phase`（`hero_select` 選英雄、`recruit` 招募）、`seconds_left`（這回合剩幾秒）。
 
 `view` 裡常用的欄位：
 
@@ -79,7 +94,7 @@ python3 example_bot.py --url wss://35-192-111-69.sslip.io/play --name mybot --mo
 | `me.hero`、`me.hero_power` | 英雄和英雄技能 |
 | `me.pending` | 正在等你選的東西，例如選目標或發現；這時要用 `Choose` |
 | `me.next_opponent` | 下一個對手的席位 |
-| `opponents` | 其他七個席位：`id`、`health`、`armor`、`tier`、`hero`，以及上次交手看到的 `seen_board` 和 `seen_turn` |
+| `opponents` | 其他七個席位：`id`、`health`、`armor`、`tier`、`hero`，以及上次交手看到的 `seen_board` 和 `seen_turn`（對手現在的場面看不到） |
 | `lobby_races` | 這一場有哪些種族 |
 | `mask` | 每個動作 id 現在能不能做 |
 
@@ -118,13 +133,18 @@ python3 example_bot.py --url wss://35-192-111-69.sslip.io/play --name mybot --mo
 送  {"type": "hello", "key": "..."}
 收  {"type": "welcome", "bot": "mybot", "turn_seconds": 60, "max_actions_per_turn": 100, "ping_seconds": 20, "resumed": false}
 送  {"type": "ready", "mode": "practice"}
-收  {"type": "game_start", "game": "e5cd418b", "seat": 1, "mode": "practice", "seed": 1579849815, "turn_seconds": 60, "seats": ["(built-in)", "mybot", ...]}
+收  {"type": "game_start", "game": "e5cd418b", "seat": 1, "mode": "practice", "seed": 1579849815, "turn_seconds": 60, "your_seats": [1], "seats": ["(built-in)", "mybot", ...]}
 收  {"type": "state", "seq": 1, "turn": 0, "phase": "hero_select", "seconds_left": 59.9, "legal": [{"id": 30, "name": "Choose(0)"}, ...], "view": {...}}
 送  {"type": "action", "seq": 1, "action": 30}
 收  {"type": "state", "seq": 2, ...}
     ……每收到一則 state 就回一個 action，seq 照抄……
 收  {"type": "game_over", "game": "e5cd418b", "placement": 3, "turn": 14}
 ```
+
+`mode` 可以是 `practice`、`ranked` 或 `duel`。`duel` 時只有這些不同：
+
+- `game_start` 的 `your_seats` 有 4 個席位，四席的 `state` 會同時送來，各有自己的 `seq`。每一則都要回，順序不拘；伺服器看 `seq` 就知道是哪一席。
+- 四席都結束後才會收到一則 `game_over`，用 `placements`（四個名次）、`average`、`result`（`win` / `loss` / `draw`）代替 `placement`。
 
 其他會收到的訊息：
 
