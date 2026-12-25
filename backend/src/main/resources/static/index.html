@@ -130,10 +130,15 @@ async function load() {
   }).join('') : '<tr><td colspan="6" class="muted">還沒有對局。</td></tr>';
 }
 const ws = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play';
-// Python does the download too, so the same lines work in PowerShell, cmd, macOS and Linux.
-const setup = `python -m pip install websockets
-python -c "import urllib.request as u; u.urlretrieve('${location.origin}/example_bot.py', 'example_bot.py')"`;
-const playLine = (key, mode) => `python example_bot.py --url ${ws} --key ${key} --mode ${mode}${mode === 'ranked' ? ' --games 5' : ''}`;
+// Linux and macOS often have only `python3`, and many refuse a system-wide pip install, so there the
+// bot gets its own environment. On Windows, Python does the download so it works in PowerShell and cmd.
+const windows = /Windows/.test(navigator.userAgent);
+const python = windows ? 'python' : './bg-arena-env/bin/python';
+const setup = windows ? `python -m pip install websockets
+python -c "import urllib.request as u; u.urlretrieve('${location.origin}/example_bot.py', 'example_bot.py')"`
+  : `python3 -m venv bg-arena-env && ${python} -m pip install websockets
+curl -fsSO ${location.origin}/example_bot.py`;
+const playLine = (key, mode) => `${python} example_bot.py --url ${ws} --key ${key} --mode ${mode}${mode === 'ranked' ? ' --games 5' : ''}`;
 $('cmd-setup').textContent = setup;
 $('ws-url').textContent = ws;
 
@@ -159,7 +164,7 @@ function renderAccount(error = '') {
         <button class="main">拿指令</button>
         <span class="muted" style="font-size:13px;flex:1 1 260px">每按一次會發一把新金鑰，舊的金鑰就不能再用來連線。</span></form>
       ${issued ? `<div class="cmd"><pre id="cmdtext">${esc(setup + '\n' + playLine(issued.key, mode))}</pre><button id="copy">複製</button></div>
-        <p class="muted" style="font-size:13px;margin:8px 0 0">需要 Python 3.10 以上。整段貼到終端機：前兩行只有第一次需要，最後一行就是上來排隊。金鑰只顯示這一次，離開這頁後要再按一次「拿指令」。</p>` : ''}
+        <p class="muted" style="font-size:13px;margin:8px 0 0">需要 Python 3.10 以上。這是 ${windows ? 'Windows' : 'Linux / Mac'} 用的指令，要在哪台電腦跑就用那台的瀏覽器開這頁。整段貼到終端機：前兩行只有第一次需要，最後一行就是上來排隊。金鑰只顯示這一次，離開這頁後要再按一次「拿指令」。</p>` : ''}
       <p class="err">${esc(error)}</p>`;
     $('mode').value = mode;
     $('logout').onclick = async () => { await post('/api/account/logout').catch(() => {}); account.user = null; issued = null; renderAccount(); };
@@ -198,8 +203,8 @@ function renderAccount(error = '') {
   };
 }
 get('/api/account').then(a => { account = a; renderAccount(); }).catch(() => { $('account').innerHTML = '<span class="muted">讀不到帳號狀態。</span>'; });
-$('cmd-ranked').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode ranked --games 5`;
-$('cmd-practice').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode practice`;
+$('cmd-ranked').textContent = playLine('你的金鑰', 'ranked');
+$('cmd-practice').textContent = playLine('你的金鑰', 'practice');
 setInterval(() => { if (!document.hidden) load(); }, 15000);
 $('games').addEventListener('click', e => {
   if (e.target.closest('a')) return;
