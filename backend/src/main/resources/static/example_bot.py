@@ -82,7 +82,7 @@ async def connection(args):
     choose, rng = POLICIES[args.policy], args.rng
     async with websockets.connect(args.url, max_size=8 * 1024 * 1024) as ws:
         await ws.send(json.dumps({"type": "hello", "key": args.key}))
-        last_turn = {}  # per seat: in a duel this bot plays four of them
+        last_turn = {}  # per seat: in a ranked game this bot plays four of them
         async for raw in ws:
             m = json.loads(raw)
             t = m["type"]
@@ -184,8 +184,8 @@ if __name__ == "__main__":
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument("--name", help="play under this name without an account")
     who.add_argument("--key", help="play with a key you already have")
-    p.add_argument("--mode", choices=["practice", "ranked", "duel"], default="practice",
-                   help="practice: built-in bots; ranked: one seat each; duel: two bots, four seats each")
+    p.add_argument("--mode", choices=["practice", "ranked", "mixed", "duel"], default="practice",
+                   help="practice: built-in bots; ranked (or duel): two bots, four seats each; mixed: one seat each")
     p.add_argument("--policy", choices=sorted(POLICIES), default="simple")
     p.add_argument("--games", type=int, default=1)
     p.add_argument("--seed", type=int, default=0)

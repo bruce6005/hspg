@@ -46,8 +46,8 @@ Bot -> BE : ready {mode}
 BE --> Bot : queued {waiting}
 note right of BE
   一直等到有第二個 bot 就開桌。
-  duel：各坐 4 席；
-  ranked：各坐 1 席，空位由內建 bot 補滿。
+  ranked：各坐 4 席；
+  mixed：各坐 1 席，空位由內建 bot 補滿。
 end note
 BE -> EN : POST /games {seed}
 BE --> Bot : game_start {seat, seats}

@@ -146,7 +146,7 @@ const size = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB';
 const WHY = {
   hello: '第一則一定是 hello，帶金鑰。後端用金鑰的雜湊找出是哪個 bot。',
   welcome: '金鑰正確。resumed 為 true 表示你有一場還在進行的對局，接下來會直接收到 state。',
-  ready: '要求排進一桌。practice 立刻開桌；ranked 等到有第二個 bot；duel 等到對手，各坐 4 席。',
+  ready: '要求排進一桌。practice 立刻開桌；ranked 等到對手，各坐 4 席；mixed 等到第二個 bot，各坐 1 席。',
   queued: '已在排隊。waiting 是現在等待的 bot 數，needed 是開桌需要的數量。',
   game_start: '開桌了。seat 是你的席位，seed 是這場的亂數種子；種子加上所有動作就能重播整場。',
   state: '輪到你決定。legal 是現在能做的動作，view 是你這個席位看得到的完整局面。回覆時要照抄 seq。',

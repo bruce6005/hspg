@@ -29,7 +29,7 @@ class games {
   **id** bigint <<PK>>
   --
   table_id varchar(16)
-  mode 'practice' | 'ranked'
+  mode 'practice' | 'ranked' | 'mixed'
   seed bigint
   started_at, ended_at timestamptz
   turns int

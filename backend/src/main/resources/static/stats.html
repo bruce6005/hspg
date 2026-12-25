@@ -79,8 +79,8 @@
     <label>範圍 <select id="scope">
       <option value="all">全部對局</option>
       <option value="multi">只算有兩個以上連線 bot 的對局</option>
-      <option value="ranked">只算混戰</option>
-      <option value="duel">只算對打（一席算一場）</option>
+      <option value="mixed">只算混戰</option>
+      <option value="ranked">只算對打（一席算一場）</option>
     </select></label>
     <label>最近 <select id="limit"><option>30</option><option>50</option><option>100</option></select> 場</label>
     <label title="成長軌跡（寶石、不死族…）在一場裡的最高值沒到這個數字，那一場就不算進該軌跡">成長軌跡門檻
@@ -305,7 +305,7 @@ function render() {
   });
 
   $('games').innerHTML = ds.map(d => { const g = d.g, last = d.last;
-    return `<tr><td><a href="/replay.html?game=${g.id}&seat=${g.seat}">#${g.id} 回放</a></td><td>${{duel: '對打', ranked: '混戰'}[g.mode] || '練習'}</td><td>${esc(g.heroZh || g.hero || '')}</td>
+    return `<tr><td><a href="/replay.html?game=${g.id}&seat=${g.seat}">#${g.id} 回放</a></td><td>${{ranked: '對打', mixed: '混戰'}[g.mode] || '練習'}</td><td>${esc(g.heroZh || g.hero || '')}</td>
       <td class="${g.placement <= 4 ? 'p-good' : 'p-bad'}">第 ${g.placement} 名</td><td>${g.turns}</td><td>${d.win} / ${d.tie} / ${d.loss}</td>
       <td>${last ? fmt(body(last), 0) : '–'}</td><td>${Math.max(...d.mine.filter(Boolean).map(r => r.tier), 1)}</td><td>${new Date(g.endedAt).toLocaleString()}</td></tr>`; }).join('');
 }
