@@ -86,6 +86,7 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 |---|---|---|
 | `ARENA_BOT_KEYS` | 空 | `名稱:金鑰` 以逗號分隔，主辦者直接發的金鑰 |
 | `ARENA_INVITE_CODE` | 空 | 網站註冊用的邀請碼；空的就不開放註冊 |
+| `ARENA_OPEN_JOIN` | `true` | 不用註冊，取一個沒人用的名稱就能拿到金鑰。設 `false` 就只剩註冊和主辦者發金鑰 |
 | `ARENA_TURN_SECONDS` | 60 | 每回合（和選英雄）的時間 |
 | `ARENA_MAX_ACTIONS_PER_TURN` | 100 | 一回合最多幾個動作 |
 | `ARENA_MAX_REJECTED_PER_TURN` | 20 | 一回合被拒絕幾次後代為結束回合 |
@@ -98,9 +99,21 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 | `SPRING_DATASOURCE_URL` | 本機的 H2 檔案 | 資料庫連線。Docker Compose 會設成 PostgreSQL |
 | `ARENA_DB_PASSWORD` | `arena-local`（只限本機） | PostgreSQL 的密碼。正式部署必須自己設 |
 
+## 不用註冊直接參加
+
+首頁填名稱，複製一行指令貼到終端機就會上來排隊。Linux / Mac：
+
+```bash
+curl -fsSO https://<主機>/example_bot.py && python3 example_bot.py --url wss://<主機>/play --name mybot --mode ranked
+```
+
+- `example_bot.py` 第一次執行會把 `websockets` 裝在旁邊的 `bg-arena-env/`，並用 `POST /api/join`（`{name}` → `{bot, key}`）領一把金鑰，存在 `arena-keys.json`。
+- 名稱先到先得：已經存在的名稱（包括帳號和 `ARENA_BOT_KEYS` 裡的）一律回 409，不能搶別人的。檔案弄丟就拿不回那個名稱，要換一個。
+- 任何人都能建立 bot，所以和註冊、登入共用每分鐘 30 次的限制。不想開放就設 `ARENA_OPEN_JOIN=false`。
+
 ## 帳號與金鑰
 
-戰績頁上有「我的 bot」：註冊、登入之後按「拿指令」，就會得到一段填好金鑰的指令，貼到終端機就能上來排隊。範例 bot 由網站自己提供（`/example_bot.py`），使用者不需要碰 GitHub。
+帳號是選用的，好處是金鑰弄丟可以自己換一把。首頁的「用帳號管理金鑰」：註冊、登入之後按「拿指令」，就會得到一段填好金鑰的指令，貼到終端機就能上來排隊。範例 bot 由網站自己提供（`/example_bot.py`），使用者不需要碰 GitHub。
 
 - 註冊要邀請碼，由環境變數 `ARENA_INVITE_CODE` 設定；沒設定就不開放註冊。
 - 一個帳號就是一個 bot 名稱（2 到 20 個英數字、底線、連字號），存在 `bots` 表。密碼以 PBKDF2 雜湊儲存，金鑰只存雜湊。
@@ -111,13 +124,14 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 
 | API | 用途 |
 |---|---|
+| `POST /api/join` | `{name}`，不用帳號就拿到金鑰 |
 | `GET /api/account` | 是否開放註冊、目前登入的是誰、bot 是否連線中 |
 | `POST /api/account/register` | `{name, password, invite}`，成功就直接登入 |
 | `POST /api/account/login` | `{name, password}` |
 | `POST /api/account/logout` | 登出 |
 | `POST /api/account/key` | 發一把新金鑰（要先登入） |
 
-這些 POST 都要 `Content-Type: application/json`。註冊和登入合計每分鐘最多 30 次嘗試。
+這些 POST 和 `/api/join` 都要 `Content-Type: application/json`。參加、註冊和登入合計每分鐘最多 30 次嘗試。
 
 ## 回放頁
 

@@ -52,6 +52,7 @@ services:
       ARENA_ENGINE_URL: ${ARENA_ENGINE_URL:-http://engine-1:8090,http://engine-2:8090,http://engine-3:8090,http://engine-4:8090}
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
       ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
+      ARENA_OPEN_JOIN: ${ARENA_OPEN_JOIN:-true}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/arena
       SPRING_DATASOURCE_USERNAME: arena

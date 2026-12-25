@@ -30,6 +30,7 @@ public class SettingsController {
         m.put("rankedMaxWaitSeconds", props.rankedMaxWaitSeconds());
         m.put("pingSeconds", props.pingSeconds());
         m.put("registrationOpen", props.inviteCode() != null && !props.inviteCode().isBlank());
+        m.put("openJoin", props.openJoin());
         return m;
     }
 }

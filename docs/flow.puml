@@ -14,10 +14,17 @@ participant "瀏覽器" as Web
 box "雲端主機" #F4F6FA
   participant "後端\nSpring Boot" as BE
   participant "引擎\ntaverngym" as EN
-  database "資料庫\nH2 (SQL)" as DB
+  database "資料庫\nPostgreSQL" as DB
 end box
 
-== 1. 註冊、登入、拿指令 ==
+== 1. 拿一行指令（不用註冊）==
+User -> Web : 在首頁填 bot 名稱，複製指令
+User -> Bot : 貼到終端機：下載 /example_bot.py 並執行
+Bot -> BE : POST /api/join {name}（只有第一次）
+BE -> DB : 名稱沒人用才建立，存金鑰的雜湊
+BE --> Bot : 金鑰，存進 arena-keys.json
+
+== 1b. 選用：用帳號管理金鑰 ==
 Admin --> User : 私下給邀請碼（主機的 ARENA_INVITE_CODE）
 User -> Web : 在戰績頁註冊或登入
 Web -> BE : POST /api/account/register 或 /login
@@ -27,11 +34,10 @@ User -> Web : 按「拿指令」
 Web -> BE : POST /api/account/key
 BE -> DB : 換成新金鑰的雜湊
 BE --> Web : 金鑰（只顯示這一次）
-Web --> User : 三行指令，已填好網址和金鑰
+Web --> User : 一行指令，已填好網址和金鑰
 note over Admin, User : 另一條路：主辦者改 ARENA_BOT_KEYS 直接發金鑰
 
-== 2. 上來排隊（把指令貼到終端機）==
-User -> Bot : 下載 /example_bot.py 並執行
+== 2. 上來排隊 ==
 Bot -> BE : 開 WebSocket /play
 Bot -> BE : hello {key}
 BE -> DB : 比對金鑰雜湊

@@ -332,6 +332,7 @@ const CFG = [
   ['lobbyWaitMs', 'ARENA_LOBBY_WAIT_MS', v => v + ' 毫秒', '人數夠了之後再等一下，讓更多 bot 進同一桌。'],
   ['rankedMaxWaitSeconds', 'ARENA_RANKED_MAX_WAIT_SECONDS', v => v + ' 秒', '等這麼久還湊不滿就直接開，空位補內建 bot。'],
   ['pingSeconds', 'ARENA_PING_SECONDS', v => v + ' 秒', '伺服器多久送一次心跳。'],
+  ['openJoin', 'ARENA_OPEN_JOIN', v => v ? '開放' : '不開放', '不用註冊，取一個沒人用的名稱就能拿到金鑰。'],
   ['registrationOpen', 'ARENA_INVITE_CODE', v => v ? '已設定（開放註冊）' : '沒設定（不開放註冊）', '知道邀請碼的人可以在網站註冊。值不會顯示。'],
 ];
 fetch('/api/settings').then(r => r.json()).then(s => {

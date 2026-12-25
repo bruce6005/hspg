@@ -11,6 +11,10 @@ target/
 data/
 .env
 
+# made by example_bot.py
+arena-keys.json
+bg-arena-env/
+
 # editors, OS
 .vscode/
 .idea/

@@ -14,5 +14,7 @@ public record ArenaProperties(
         int pingSeconds,
         String botKeys,
         /** People who know this may make an account on the website. Empty: registration is closed. */
-        String inviteCode) {
+        String inviteCode,
+        /** Anyone may take a free bot name and get a key for it, without an account. */
+        boolean openJoin) {
 }
