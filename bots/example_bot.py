@@ -1,6 +1,10 @@
 """Example bot for bg-arena. Connects, plays games, prints what it sees.
 
-    python example_bot.py --key dev-key-alice --mode practice --games 1 --policy simple
+    python example_bot.py --name mybot --mode ranked            # no account: takes the name, keeps its key
+    python example_bot.py --key dev-key-alice --mode practice   # with a key you already have
+
+With --name, the key is kept in arena-keys.json next to this file. Whoever has that file is that bot.
+If the `websockets` package is missing, it is installed into ./bg-arena-env, not into your system.
 
 Write your own bot by replacing `choose`: it gets one `state` message and returns an action id
 taken from state["legal"].
@@ -8,9 +12,22 @@ taken from state["legal"].
 import argparse
 import asyncio
 import json
+import os
 import random
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import venv
+from pathlib import Path
 
-import websockets
+HERE = Path(__file__).resolve().parent
+KEYS = HERE / "arena-keys.json"
+
+try:
+    import websockets
+except ImportError:
+    websockets = None
 
 
 def choose_random(state, rng):
@@ -77,24 +94,94 @@ async def run(args):
                 await ws.send(json.dumps({"type": "action", "seq": m["seq"], "action": action}))
             elif t == "ping":
                 await ws.send(json.dumps({"type": "pong"}))
+            elif t == "error" and m.get("reason") == "unknown key":
+                return False
             elif t in ("rejected", "turn_forced", "error"):
                 print(f"{t}: {m.get('reason')}")
             elif t in ("game_over", "game_aborted"):
                 print(f'{t}: placement {m.get("placement")} {m.get("reason", "")}')
                 played += 1
                 if played >= args.games:
-                    return
+                    return True
                 await ws.send(json.dumps({"type": "ready", "mode": args.mode}))
+    return True
+
+
+def rerun_with_websockets():
+    """Installs the one package this needs into its own environment and starts again from there."""
+    env = HERE / "bg-arena-env"
+    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if Path(sys.prefix).resolve() == env.resolve():
+        sys.exit("could not load websockets from ./bg-arena-env; delete that folder and try again")
+    try:
+        if subprocess.run([python, "-c", "import websockets"], capture_output=True).returncode:
+            raise FileNotFoundError
+    except OSError:
+        print("first run: installing websockets into ./bg-arena-env ...", flush=True)
+        try:
+            venv.create(env, with_pip=True, clear=True)
+            subprocess.run([python, "-m", "pip", "install", "-q", "--disable-pip-version-check", "websockets"], check=True)
+        except (subprocess.CalledProcessError, OSError):
+            sys.exit("could not set up ./bg-arena-env. On Ubuntu or Debian: sudo apt install python3-venv")
+    sys.exit(subprocess.run([python, *sys.argv]).returncode)
+
+
+REFUSED = {
+    "name_taken": "this name is taken; choose another one (if it is yours, copy arena-keys.json from the computer that has it)",
+    "bad_name": "a name is 2 to 20 letters, digits, _ or -",
+    "too_many": "too many people are joining; try again in a minute",
+    "closed": "this server needs a key: ask the organiser, then use --key",
+}
+
+
+def key_for(args, fresh=False):
+    """The key saved for this name on this server, or a new one from the server."""
+    saved = json.loads(KEYS.read_text()) if KEYS.exists() else {}
+    slot = f"{args.name}@{args.url}"
+    if slot in saved and not fresh:
+        return saved[slot]
+    site = args.url.replace("ws", "http", 1).rsplit("/play", 1)[0]
+    request = urllib.request.Request(site + "/api/join", json.dumps({"name": args.name}).encode(),
+                                     {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as r:
+            saved[slot] = json.load(r)["key"]
+    except urllib.error.HTTPError as e:
+        try:
+            code = json.load(e).get("error")
+        except ValueError:
+            code = None
+        sys.exit(REFUSED.get(code, f"the server refused the name ({e.code})"))
+    except OSError as e:
+        sys.exit(f"cannot reach {site}: {e}")
+    KEYS.touch(mode=0o600)
+    KEYS.write_text(json.dumps(saved, indent=2))
+    return saved[slot]
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--url", default="ws://127.0.0.1:8080/play")
-    p.add_argument("--key", required=True)
+    who = p.add_mutually_exclusive_group(required=True)
+    who.add_argument("--name", help="play under this name without an account")
+    who.add_argument("--key", help="play with a key you already have")
     p.add_argument("--mode", choices=["practice", "ranked"], default="practice")
     p.add_argument("--policy", choices=sorted(POLICIES), default="simple")
     p.add_argument("--games", type=int, default=1)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--think", type=float, default=0.0, help="seconds to wait before each action")
     p.add_argument("--verbose", action="store_true")
-    asyncio.run(run(p.parse_args()))
+    args = p.parse_args()
+    if websockets is None:
+        rerun_with_websockets()
+    if args.name:
+        args.key = key_for(args)
+    try:
+        known = asyncio.run(run(args))
+        if not known and args.name:  # the server was reset since the key was saved
+            args.key = key_for(args, fresh=True)
+            known = asyncio.run(run(args))
+    except KeyboardInterrupt:
+        sys.exit("stopped")
+    if not known:
+        sys.exit("the server does not know this key")

@@ -54,6 +54,7 @@ services:
       # Either may be empty, but with both empty nobody can ever connect a bot.
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
       ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
+      ARENA_OPEN_JOIN: ${ARENA_OPEN_JOIN:-true}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/arena
       SPRING_DATASOURCE_USERNAME: arena

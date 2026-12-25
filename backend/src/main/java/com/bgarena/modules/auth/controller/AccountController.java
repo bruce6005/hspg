@@ -29,12 +29,15 @@ import jakarta.servlet.http.HttpServletRequest;
  * the cookie is SameSite=Lax as well, so it is not attached to such a request in the first place.
  */
 @RestController
-@RequestMapping("/api/account")
+@RequestMapping("/api")
 public class AccountController {
     private static final String COOKIE = "arena_session";
     private static final int ATTEMPTS_PER_MINUTE = 30;
 
     public record Credentials(String name, String password, String invite) {
+    }
+
+    public record Join(String name) {
     }
 
     private final AccountService accounts;
@@ -47,7 +50,7 @@ public class AccountController {
         this.lobby = lobby;
     }
 
-    @GetMapping
+    @GetMapping("/account")
     public Map<String, Object> me(@CookieValue(name = COOKIE, required = false) String token) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("registrationOpen", accounts.registrationOpen());
@@ -55,7 +58,7 @@ public class AccountController {
         return m;
     }
 
-    @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/account/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> register(@RequestBody Credentials c, HttpServletRequest req) {
         if (tooMany()) {
             return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many");
@@ -64,15 +67,26 @@ public class AccountController {
             String token = accounts.register(c.name(), c.password(), c.invite());
             return loggedIn(token, c.name(), req);
         } catch (Refused e) {
-            return refuse(switch (e.why()) {
-                case CLOSED, BAD_INVITE -> HttpStatus.FORBIDDEN;
-                case NAME_TAKEN -> HttpStatus.CONFLICT;
-                default -> HttpStatus.BAD_REQUEST;
-            }, e.why().name().toLowerCase());
+            return refuse(e);
         }
     }
 
-    @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    /** Join without an account: a free name in, a key for it out. The example bot calls this itself. */
+    @PostMapping(value = "/join", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> join(@RequestBody Join j) {
+        if (tooMany()) {
+            return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many");
+        }
+        try {
+            String key = accounts.join(j.name());
+            return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(Map.of("bot", j.name(), "key", key));
+        } catch (Refused e) {
+            return refuse(e);
+        }
+    }
+
+    @PostMapping(value = "/account/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> login(@RequestBody Credentials c, HttpServletRequest req) {
         if (tooMany()) {
             return refuse(HttpStatus.TOO_MANY_REQUESTS, "too_many");
@@ -84,7 +98,7 @@ public class AccountController {
         }
     }
 
-    @PostMapping(value = "/logout", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/account/logout", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> logout(@CookieValue(name = COOKIE, required = false) String token,
             HttpServletRequest req) {
         accounts.logout(token);
@@ -92,7 +106,7 @@ public class AccountController {
     }
 
     /** Issues a new key for the logged-in person's bot. It is shown once; the old one stops working. */
-    @PostMapping(value = "/key", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/account/key", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> newKey(@CookieValue(name = COOKIE, required = false) String token) {
         Optional<String> bot = accounts.who(token);
         if (bot.isEmpty()) {
@@ -120,11 +134,19 @@ public class AccountController {
                 .maxAge(maxAge).build().toString();
     }
 
+    private static ResponseEntity<?> refuse(Refused e) {
+        return refuse(switch (e.why()) {
+            case CLOSED, BAD_INVITE -> HttpStatus.FORBIDDEN;
+            case NAME_TAKEN -> HttpStatus.CONFLICT;
+            default -> HttpStatus.BAD_REQUEST;
+        }, e.why().name().toLowerCase());
+    }
+
     private static ResponseEntity<?> refuse(HttpStatus status, String code) {
         return ResponseEntity.status(status).body(Map.of("error", code));
     }
 
-    /** One shared limit on register and login attempts: slows password and invite-code guessing. */
+    /** One shared limit on join, register and login attempts: slows password and invite-code guessing. */
     private synchronized boolean tooMany() {
         long now = System.currentTimeMillis();
         if (now - windowStart > 60_000) {

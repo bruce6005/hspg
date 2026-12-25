@@ -138,6 +138,29 @@ class AccountApiTest extends ArenaTest {
         }
     }
 
+    @Test
+    void anyoneMayTakeAFreeNameAndPlayWithoutAnAccount() throws Exception {
+        HttpResponse<String> r = post("/api/join", "{\"name\":\"guestbot\"}", null);
+        assertThat(r.statusCode()).isEqualTo(200);
+        try (BotClient bot = BotClient.connect(port())) {
+            bot.send("hello", "key", JSON.readTree(r.body()).get("key").asText());
+            assertThat(bot.next("welcome").get("bot").asText()).isEqualTo("guestbot");
+        }
+    }
+
+    @Test
+    void joiningCannotTakeOverANameThatExists() throws Exception {
+        register("ownedbot");
+        assertThat(post("/api/join", "{\"name\":\"ownedbot\"}", null).statusCode()).isEqualTo(409);
+        assertThat(post("/api/join", "{\"name\":\"t1\"}", null).statusCode()).isEqualTo(409);
+        assertThat(post("/api/join", "{\"name\":\"no spaces!\"}", null).statusCode()).isEqualTo(400);
+        assertThat(post("/api/join", "{}", null).statusCode()).isEqualTo(400);
+        try (BotClient bot = BotClient.connect(port())) {
+            bot.send("hello", "key", key("t1"));
+            bot.next("welcome");
+        }
+    }
+
     /** What the server receives when Caddy ends HTTPS in front of it: plain HTTP plus a header. */
     private int registerThroughHttpsProxy(String name, String origin) throws Exception {
         HttpRequest r = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port() + "/api/account/register"))

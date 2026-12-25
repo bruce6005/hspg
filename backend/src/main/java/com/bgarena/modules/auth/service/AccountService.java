@@ -93,6 +93,30 @@ public class AccountService {
         return openSession(bot);
     }
 
+    /**
+     * Takes a free name for a bot without an account and returns its key. Whoever asked first keeps
+     * the name: a name that exists in any form is refused, so nobody can take over another bot.
+     */
+    @Transactional
+    public String join(String name) {
+        if (!props.openJoin()) {
+            throw new Refused(Refusal.CLOSED);
+        }
+        if (name == null || !NAME.matcher(name).matches()) {
+            throw new Refused(Refusal.BAD_NAME);
+        }
+        if (bots.findByName(name).isPresent()) {
+            throw new Refused(Refusal.NAME_TAKEN);
+        }
+        String key = randomToken();
+        try {
+            bots.saveAndFlush(new Bot(name, BotService.hash(key)));
+        } catch (DataIntegrityViolationException e) {
+            throw new Refused(Refusal.NAME_TAKEN); // someone took the name a moment ago
+        }
+        return key;
+    }
+
     @Transactional
     public String login(String name, String password) {
         Bot bot = name == null ? null : bots.findByName(name).orElse(null);
