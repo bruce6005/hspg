@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.bgarena.modules.engine.service.EngineClient;
 import com.bgarena.modules.match.service.Lobby;
 import com.bgarena.modules.record.dto.Dtos.BotGame;
+import com.bgarena.modules.record.dto.Dtos.DuelRow;
 import com.bgarena.modules.record.dto.Dtos.GameRow;
 import com.bgarena.modules.record.dto.Dtos.LeaderboardRow;
 import com.bgarena.modules.record.service.RecordService;
@@ -58,7 +59,13 @@ public class RecordController {
         return m;
     }
 
-    /** minBots=1 counts practice games too; the default counts only games with two or more bots. */
+    /** Head-to-head results of the four-seats-each games. */
+    @GetMapping("/duels")
+    public List<DuelRow> duels() {
+        return records.duels();
+    }
+
+    /** minBots=1 counts practice games too; the default counts only games with two or more bots. Never duels. */
     @GetMapping("/leaderboard")
     public List<LeaderboardRow> leaderboard(@RequestParam(name = "minBots", defaultValue = "2") int minBots) {
         return records.leaderboard(minBots);

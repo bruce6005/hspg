@@ -33,6 +33,22 @@ def test_seat_view_hides_other_hands():
     assert all("hand" not in o and "shop" not in o for o in s["view"]["opponents"])
 
 
+def test_seat_view_shows_only_the_opponent_boards_it_has_met():
+    gid = c.post("/games", json={"seed": 42}).json()["id"]
+    met = 0
+    for _ in range(40):
+        st = c.get(f"/games/{gid}").json()
+        if st["over"] or st["turn"] > 5:
+            break
+        for o in c.get(f"/games/{gid}/seats/0").json()["view"]["opponents"]:
+            assert "board" not in o and "last_board" not in o
+            met += bool(o["seen_board"])
+        for seat, needs in enumerate(st["needs"]):
+            if needs:
+                c.post(f"/games/{gid}/seats/{seat}/bot-turn")
+    assert met > 0
+
+
 def test_illegal_action_is_rejected_and_changes_nothing():
     gid = c.post("/games", json={"seed": 7}).json()["id"]
     before = c.get(f"/games/{gid}/log").json()["log"]

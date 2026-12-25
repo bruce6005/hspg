@@ -57,18 +57,32 @@ def describe(state):
     me = state["view"]["me"]
     hero = (me.get("hero") or {}).get("name", "?")
     board = ", ".join(f'{m.get("name")} {m.get("atk")}/{m.get("hp")}' for m in me.get("board", []))
-    return (f'turn {state["turn"]:>2} {state["phase"]:<11} {hero}: hp {me.get("health")}+{me.get("armor")} '
+    return (f'seat {state["seat"]} turn {state["turn"]:>2} {state["phase"]:<11} {hero}: hp {me.get("health")}+{me.get("armor")} '
             f'tier {me.get("tier")} gold {me.get("gold")} | board [{board}] | '
             f'{len(state["legal"])} legal, {state["seconds_left"]:.0f}s left')
 
 
 async def run(args):
-    rng = random.Random(args.seed)
-    choose = POLICIES[args.policy]
-    played = 0
+    """Plays until args.games are finished. Returns False when the server does not know the key."""
+    args.played, args.rng = 0, random.Random(args.seed)
+    while True:
+        try:
+            done = await connection(args)
+            if done is not None:
+                return done
+        except (OSError, websockets.WebSocketException):
+            pass
+        # The place in the queue, or a game in progress, is taken up again after reconnecting.
+        print("not connected; trying again in 5 seconds", flush=True)
+        await asyncio.sleep(5)
+
+
+async def connection(args):
+    """One connection. True: all games played; False: unknown key; None: lost, connect again."""
+    choose, rng = POLICIES[args.policy], args.rng
     async with websockets.connect(args.url, max_size=8 * 1024 * 1024) as ws:
         await ws.send(json.dumps({"type": "hello", "key": args.key}))
-        last_turn = None
+        last_turn = {}  # per seat: in a duel this bot plays four of them
         async for raw in ws:
             m = json.loads(raw)
             t = m["type"]
@@ -77,14 +91,14 @@ async def run(args):
                 if not m["resumed"]:
                     await ws.send(json.dumps({"type": "ready", "mode": args.mode}))
             elif t == "queued":
-                print(f'waiting for a table ({m["waiting"]}/{m["needed"]} bots)')
+                print(f'waiting for a table ({m["waiting"]}/{m["needed"]} bots); leave this running', flush=True)
             elif t == "game_start":
                 print(f'game {m["game"]} started: seat {m["seat"]}, seed {m["seed"]}, seats {m["seats"]}')
-                last_turn = None
+                last_turn = {}
             elif t == "state":
-                if (m["turn"], m["phase"]) != last_turn or args.verbose:
+                if (m["turn"], m["phase"]) != last_turn.get(m["seat"]) or args.verbose:
                     print(describe(m))
-                    last_turn = (m["turn"], m["phase"])
+                    last_turn[m["seat"]] = (m["turn"], m["phase"])
                 if args.think:
                     await asyncio.sleep(args.think)
                 action = choose(m, rng)
@@ -96,15 +110,20 @@ async def run(args):
                 await ws.send(json.dumps({"type": "pong"}))
             elif t == "error" and m.get("reason") == "unknown key":
                 return False
+            elif t == "error" and "newer connection" in m.get("reason", ""):
+                sys.exit("this bot was started somewhere else; stopping here")
             elif t in ("rejected", "turn_forced", "error"):
                 print(f"{t}: {m.get('reason')}")
             elif t in ("game_over", "game_aborted"):
-                print(f'{t}: placement {m.get("placement")} {m.get("reason", "")}')
-                played += 1
-                if played >= args.games:
+                if "average" in m:
+                    print(f'game_over: {m["result"]}, placements {m["placements"]}, average {m["average"]}')
+                else:
+                    print(f'{t}: placement {m.get("placement")} {m.get("reason", "")}')
+                args.played += 1
+                if args.played >= args.games:
                     return True
                 await ws.send(json.dumps({"type": "ready", "mode": args.mode}))
-    return True
+    return None
 
 
 def rerun_with_websockets():
@@ -165,7 +184,8 @@ if __name__ == "__main__":
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument("--name", help="play under this name without an account")
     who.add_argument("--key", help="play with a key you already have")
-    p.add_argument("--mode", choices=["practice", "ranked"], default="practice")
+    p.add_argument("--mode", choices=["practice", "ranked", "duel"], default="practice",
+                   help="practice: built-in bots; ranked: one seat each; duel: two bots, four seats each")
     p.add_argument("--policy", choices=sorted(POLICIES), default="simple")
     p.add_argument("--games", type=int, default=1)
     p.add_argument("--seed", type=int, default=0)

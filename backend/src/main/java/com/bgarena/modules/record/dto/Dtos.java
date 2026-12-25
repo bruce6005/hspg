@@ -13,6 +13,11 @@ public final class Dtos {
             double top4Rate, int timeouts, int takenOverRounds) {
     }
 
+    /** Every duel two bots played. A game is won by the lower average placement of the four seats. */
+    public record DuelRow(String botA, String botB, int games, int winsA, int winsB, int draws, double avgA,
+            double avgB, double top4RateA, double top4RateB) {
+    }
+
     public record SeatRow(int seat, String bot, int placement, String hero, String heroZh, int timeouts,
             int takenOverRounds) {
     }

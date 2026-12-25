@@ -127,6 +127,15 @@ def drop_game(gid: str):
     return {"ok": True}
 
 
+def _visible(view: dict) -> dict:
+    """The simulator's view also carries every opponent's current board and the one it ended last
+    turn with. A player only knows the board from their last meeting (seen_board), so drop those."""
+    for o in view.get("opponents", []):
+        o.pop("board", None)
+        o.pop("last_board", None)
+    return view
+
+
 @app.get("/games/{gid}/seats/{seat}")
 def seat_state(gid: str, seat: int):
     """What this seat may see, and what it may do right now."""
@@ -141,7 +150,7 @@ def seat_state(gid: str, seat: int):
             "over": g.is_over(),
             "needs_action": needs,
             "legal": [{"id": i, "name": tg.action_name(i)} for i, ok in enumerate(mask) if ok] if needs else [],
-            "view": json.loads(g.view(seat)),
+            "view": _visible(json.loads(g.view(seat))),
         }
 
 

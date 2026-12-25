@@ -18,6 +18,7 @@ import com.bgarena.modules.auth.model.Bot;
 import com.bgarena.modules.auth.repository.BotRepository;
 import com.bgarena.modules.engine.service.EngineClient;
 import com.bgarena.modules.record.dto.Dtos.BotGame;
+import com.bgarena.modules.record.dto.Dtos.DuelRow;
 import com.bgarena.modules.record.dto.Dtos.GameRow;
 import com.bgarena.modules.record.dto.Dtos.LeaderboardRow;
 import com.bgarena.modules.record.dto.Dtos.SeatRow;
@@ -127,6 +128,39 @@ public class RecordService {
         List<LeaderboardRow> rows = new ArrayList<>();
         places.forEach((bot, list) -> rows.add(row(bot, list, faults.get(bot)[0], faults.get(bot)[1])));
         rows.sort(Comparator.comparingDouble(LeaderboardRow::avgPlacement));
+        return rows;
+    }
+
+    /** One row per pair of bots that met in a duel, most games first. */
+    @Transactional(readOnly = true)
+    public List<DuelRow> duels() {
+        Map<Long, TreeMap<String, List<Integer>>> byGame = new TreeMap<>();
+        for (SeatRecord s : seats.findDuelSeats()) {
+            byGame.computeIfAbsent(s.getGame().getId(), k -> new TreeMap<>())
+                    .computeIfAbsent(s.getBotName(), k -> new ArrayList<>()).add(s.getPlacement());
+        }
+        Map<List<String>, List<TreeMap<String, List<Integer>>>> byPair = new HashMap<>();
+        byGame.values().forEach(g -> byPair.computeIfAbsent(List.copyOf(g.keySet()), k -> new ArrayList<>()).add(g));
+        List<DuelRow> rows = new ArrayList<>();
+        byPair.forEach((pair, played) -> {
+            int[] wins = new int[2];
+            List<Integer> a = new ArrayList<>();
+            List<Integer> b = new ArrayList<>();
+            for (var g : played) {
+                int sumA = g.get(pair.get(0)).stream().mapToInt(Integer::intValue).sum();
+                int sumB = g.get(pair.get(1)).stream().mapToInt(Integer::intValue).sum();
+                wins[0] += sumA < sumB ? 1 : 0;
+                wins[1] += sumB < sumA ? 1 : 0;
+                a.addAll(g.get(pair.get(0)));
+                b.addAll(g.get(pair.get(1)));
+            }
+            LeaderboardRow ra = row(pair.get(0), a, 0, 0);
+            LeaderboardRow rb = row(pair.get(1), b, 0, 0);
+            rows.add(new DuelRow(pair.get(0), pair.get(1), played.size(), wins[0], wins[1],
+                    played.size() - wins[0] - wins[1], ra.avgPlacement(), rb.avgPlacement(), ra.top4Rate(),
+                    rb.top4Rate()));
+        });
+        rows.sort(Comparator.comparingInt(DuelRow::games).reversed().thenComparing(DuelRow::botA));
         return rows;
     }
 
