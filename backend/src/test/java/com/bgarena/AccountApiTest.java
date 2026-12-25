@@ -138,6 +138,21 @@ class AccountApiTest extends ArenaTest {
         }
     }
 
+    /** What the server receives when Caddy ends HTTPS in front of it: plain HTTP plus a header. */
+    private int registerThroughHttpsProxy(String name, String origin) throws Exception {
+        HttpRequest r = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port() + "/api/account/register"))
+                .header("Content-Type", "application/json").header("Origin", origin)
+                .header("X-Forwarded-Proto", "https")
+                .POST(HttpRequest.BodyPublishers.ofString(credentials(name, PASSWORD, INVITE))).build();
+        return http.send(r, HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
+    void aBrowserCanRegisterBehindTheHttpsProxyButNotFromAnotherSite() throws Exception {
+        assertThat(registerThroughHttpsProxy("proxybot", "https://127.0.0.1")).isEqualTo(200);
+        assertThat(registerThroughHttpsProxy("evilbot", "https://evil.example")).isEqualTo(403);
+    }
+
     @Test
     void aFormPostFromAnotherSiteIsNotAccepted() throws Exception {
         String cookie = register("formbot");
