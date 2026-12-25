@@ -87,16 +87,17 @@ class PlayProtocolTest extends ArenaTest {
     }
 
     @Test
-    void aDuelGivesTwoBotsFourSeatsEachOverOneConnection() throws Exception {
+    void rankedGivesTwoBotsFourSeatsEachOverOneConnection() throws Exception {
         try (BotClient a = BotClient.hello(port(), key("t11")); BotClient b = BotClient.hello(port(), key("t12"))) {
-            a.send("ready", "mode", "duel");
+            a.send("ready", "mode", "ranked");
             assertThat(a.next("queued").get("needed").asInt()).isEqualTo(2);
             assertThat(a.quietFor(300)).isTrue(); // never filled up with built-in bots
-            b.send("ready", "mode", "duel");
+            b.send("ready", "mode", "duel"); // the name this mode had first
             b.next("queued");
 
             JsonNode start = a.next("game_start");
             b.next("game_start");
+            assertThat(start.get("mode").asText()).isEqualTo("ranked");
             assertThat(start.get("your_seats")).hasSize(4);
             assertThat(start.get("turn_seconds").asInt()).isEqualTo(240);
             java.util.Set<Integer> mine = new java.util.TreeSet<>();
@@ -135,10 +136,10 @@ class PlayProtocolTest extends ArenaTest {
     }
 
     @Test
-    void aRankedBotWaitsForAnotherOneAndIsNotGivenBuiltInBotsInstead() throws Exception {
+    void aMixedBotWaitsForAnotherOneAndIsNotGivenBuiltInBotsInstead() throws Exception {
         assertThat(json("/api/settings").get("rankedMaxWaitSeconds").asInt()).isZero();
         try (BotClient a = BotClient.hello(port(), key("t11"))) {
-            a.send("ready", "mode", "ranked");
+            a.send("ready", "mode", "mixed");
             a.next("queued");
             assertThat(a.quietFor(500)).isTrue();
         }
@@ -271,20 +272,20 @@ class PlayProtocolTest extends ArenaTest {
     }
 
     @Test
-    void rankedWaitsForTwoBotsAndSeatsThemAtTheSameTable() throws Exception {
+    void mixedWaitsForTwoBotsAndSeatsThemAtTheSameTable() throws Exception {
         try (BotClient a = BotClient.hello(port(), key("t9")); BotClient b = BotClient.hello(port(), key("t10"))) {
-            a.send("ready", "mode", "ranked");
+            a.send("ready", "mode", "mixed");
             JsonNode queued = a.next("queued");
             assertThat(queued.get("waiting").asInt()).isEqualTo(1);
             assertThat(queued.get("needed").asInt()).isEqualTo(2);
-            assertThat(a.quietFor(400)).as("one bot alone does not start a ranked game").isTrue();
+            assertThat(a.quietFor(400)).as("one bot alone does not start a mixed game").isTrue();
 
-            b.send("ready", "mode", "ranked");
+            b.send("ready", "mode", "mixed");
             assertThat(b.next("queued").get("waiting").asInt()).isEqualTo(2);
             JsonNode startA = a.next("game_start");
             JsonNode startB = b.next("game_start");
             assertThat(startA.get("game").asText()).isEqualTo(startB.get("game").asText());
-            assertThat(startA.get("mode").asText()).isEqualTo("ranked");
+            assertThat(startA.get("mode").asText()).isEqualTo("mixed");
             assertThat(startA.get("seat").asInt()).isNotEqualTo(startB.get("seat").asInt());
             assertThat(startA.get("seats").findValuesAsText("")).isEmpty();
             assertThat(startA.get("seats").toString()).contains("\"t9\"").contains("\"t10\"");

@@ -30,7 +30,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * until it ends its turn, the engine resolves combat when the last one has, and the turn number
  * moves on. Each round has one deadline shared by all seats.
  *
- * In a duel one bot plays several seats over its one connection. Its states are numbered together,
+ * In a ranked game one bot plays several seats over its one connection. Its states are numbered together,
  * so the seq an action quotes also says which seat it is for.
  */
 public class Table implements Runnable {
@@ -297,7 +297,8 @@ public class Table implements Runnable {
         }
         double average = (double) sum / own.size();
         double middle = (SEATS + 1) / 2.0; // both sides average this when they are equal
-        m.put("average", average);
+        // placement too: bots written for one seat read that field
+        m.put("average", average).put("placement", average);
         return m.put("result", average < middle ? "win" : average > middle ? "loss" : "draw");
     }
 

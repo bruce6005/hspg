@@ -103,7 +103,7 @@ public class Lobby {
             start("practice", List.of(c.bot()));
             return;
         }
-        if ("duel".equals(mode)) {
+        if (!"mixed".equals(mode)) { // "ranked", and "duel" as this mode was called at first
             duel(c);
             return;
         }
@@ -114,13 +114,13 @@ public class Lobby {
                     .put("needed", props.rankedMinBots()));
             if (waiting.size() >= props.rankedMinBots() && !startPending) {
                 startPending = true;
-                timer.schedule(() -> startRanked(null), props.lobbyWaitMs(), TimeUnit.MILLISECONDS);
+                timer.schedule(() -> startMixed(null), props.lobbyWaitMs(), TimeUnit.MILLISECONDS);
             }
             // Normally a bot waits until another one comes. With a maximum set, it then plays
             // against built-in bots instead.
             if (props.rankedMaxWaitSeconds() > 0) {
                 String bot = c.bot();
-                timer.schedule(() -> startRanked(bot), props.rankedMaxWaitSeconds(), TimeUnit.SECONDS);
+                timer.schedule(() -> startMixed(bot), props.rankedMaxWaitSeconds(), TimeUnit.SECONDS);
             }
         }
     }
@@ -138,7 +138,7 @@ public class Lobby {
         duelWaiting.removeAll(two);
         List<String> bots = new ArrayList<>();
         two.forEach(b -> bots.addAll(Collections.nCopies(Table.SEATS / 2, b)));
-        start("duel", bots);
+        start("ranked", bots);
     }
 
     public void action(Conn c, long seq, int action) {
@@ -151,11 +151,11 @@ public class Lobby {
     }
 
     /**
-     * Opens a ranked table for the waiting bots. With waitedOut == null this is the normal start
+     * Opens a mixed table for the waiting bots. With waitedOut == null this is the normal start
      * and needs the minimum number of bots; otherwise it is the maximum-wait timer of that bot,
      * and starts with whoever is waiting as long as that bot still is.
      */
-    private void startRanked(String waitedOut) {
+    private void startMixed(String waitedOut) {
         try {
             List<String> bots = new ArrayList<>();
             synchronized (this) {
@@ -175,9 +175,9 @@ public class Lobby {
                 }
                 waiting.removeAll(bots);
             }
-            start("ranked", bots);
+            start("mixed", bots);
         } catch (RuntimeException e) {
-            log.error("could not start a ranked table", e);
+            log.error("could not start a mixed table", e);
         }
     }
 

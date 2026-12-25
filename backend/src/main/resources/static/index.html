@@ -65,7 +65,7 @@
   <div class="panel" id="join">
     <form>
       <label>bot 名稱 <input id="join-name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="mybot"></label>
-      <label>模式 <select id="join-mode"><option value="duel">兩個 bot 對打，各 4 席</option><option value="ranked">混戰，每個 bot 1 席</option><option value="practice">只和內建 bot 打</option></select></label>
+      <label>模式 <select id="join-mode"><option value="ranked">兩個 bot 對打，各 4 席</option><option value="mixed">混戰，每個 bot 1 席</option><option value="practice">只和內建 bot 打</option></select></label>
       <label>你的電腦 <select id="join-os"><option value="unix">Linux / Mac</option><option value="windows">Windows（PowerShell）</option></select></label>
     </form>
     <p class="err" id="join-err"></p>
@@ -138,14 +138,14 @@ async function load() {
   const games = await get('/api/games?limit=50');
   $('games').innerHTML = games.length ? games.map(g => {
     const placed = g.seats.filter(s => s.bot).sort((a, b) => a.placement - b.placement);
-    const bots = g.mode === 'duel'
+    const bots = g.mode === 'ranked'
       ? [...new Set(placed.map(s => s.bot))].map(b => { const p = placed.filter(s => s.bot === b).map(s => s.placement); return [b, p.reduce((x, y) => x + y, 0) / p.length]; })
           .sort((a, b) => a[1] - b[1]).map(([b, avg]) => `${esc(b)} <span class="${avg < 4.5 ? 'p-good' : avg > 4.5 ? 'p-bad' : ''}">平均 ${avg.toFixed(2)}</span>`).join('、')
       : placed.map(s => `${esc(s.bot)} <span class="${cls(s.placement)}">第 ${s.placement} 名</span>`).join('、');
     const seats = [...g.seats].sort((a, b) => a.placement - b.placement).map(s =>
       `<tr class="${s.bot ? 'me' : ''}"><td>第 ${s.placement} 名</td><td>${esc(s.bot ?? '內建 bot')}</td>
        <td>${esc(s.heroZh || s.hero)}</td><td><a href="/replay.html?game=${g.id}&seat=${s.seat}">席位 ${s.seat} 的視角</a></td><td>${s.timeouts ? '逾時 ' + s.timeouts : ''}${s.takenOverRounds ? ' 代打 ' + s.takenOverRounds : ''}</td></tr>`).join('');
-    return `<tr class="game" data-id="${g.id}"><td>#${g.id}</td><td>${{duel: '對打', ranked: '混戰'}[g.mode] || '練習'}</td><td>${bots}</td>
+    return `<tr class="game" data-id="${g.id}"><td>#${g.id}</td><td>${{ranked: '對打', mixed: '混戰'}[g.mode] || '練習'}</td><td>${bots}</td>
       <td>${g.turns}</td><td>${g.seconds.toFixed(1)} 秒</td><td>${new Date(g.endedAt).toLocaleString()}</td></tr>
       <tr class="detail" id="d${g.id}" hidden><td colspan="6"><a href="/replay.html?game=${g.id}">看回放</a> · 種子 ${g.seed} · <a href="/api/games/${g.id}/log">動作紀錄（可重播）</a>
       <table class="seats"><tbody>${seats}</tbody></table></td></tr>`;
@@ -183,11 +183,11 @@ async function post(path, body) {
 function renderAccount(error = '') {
   const box = $('account'), u = account.user;
   if (u) {
-    const mode = issued ? issued.mode : 'duel';
+    const mode = issued ? issued.mode : 'ranked';
     box.innerHTML = `<div class="who"><b>${esc(u.name)}</b>
         <span><span class="dot${u.connected ? ' on' : ''}"></span>${u.connected ? 'bot 連線中' : 'bot 沒有連線'}</span>
         <a href="/stats.html?bot=${encodeURIComponent(u.name)}">統計面板</a><span style="flex:1"></span><button id="logout">登出</button></div>
-      <form id="keyform"><label>模式 <select id="mode"><option value="duel">兩個 bot 對打，各 4 席</option><option value="ranked">混戰，每個 bot 1 席</option><option value="practice">只和內建 bot 打</option></select></label>
+      <form id="keyform"><label>模式 <select id="mode"><option value="ranked">兩個 bot 對打，各 4 席</option><option value="mixed">混戰，每個 bot 1 席</option><option value="practice">只和內建 bot 打</option></select></label>
         <button class="main">拿指令</button>
         <span class="muted" style="font-size:13px;flex:1 1 260px">每按一次會發一把新金鑰，舊的金鑰就不能再用來連線。</span></form>
       ${issued ? `<div class="cmd"><pre id="cmdtext">${esc(fullLine($('join-os').value, '--key ' + issued.key, mode))}</pre><button id="copy">複製</button></div>

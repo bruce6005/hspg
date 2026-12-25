@@ -11,10 +11,10 @@ import com.bgarena.modules.record.model.SeatRecord;
 
 public interface SeatRecordRepository extends JpaRepository<SeatRecord, Long> {
     /** Duels are left out: four seats of one bot at one table say something else than one seat does. */
-    @Query("select s from SeatRecord s join s.game g join fetch s.bot where g.botSeats >= :minBots and g.mode <> 'duel'")
+    @Query("select s from SeatRecord s join s.game g join fetch s.bot where g.botSeats >= :minBots and g.mode <> 'ranked'")
     List<SeatRecord> findBotSeats(@Param("minBots") int minBots);
 
-    @Query("select s from SeatRecord s join fetch s.game g join fetch s.bot where g.mode = 'duel' order by g.id")
+    @Query("select s from SeatRecord s join fetch s.game g join fetch s.bot where g.mode = 'ranked' order by g.id")
     List<SeatRecord> findDuelSeats();
 
     /** One bot's seats with their games, newest game first. */

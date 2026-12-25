@@ -154,4 +154,4 @@ docker run --rm --user root bg-arena-engine:local sh -c "pip install -q pytest h
 
 見 [deploy/README.md](../deploy/README.md)：正式環境用 CI 發佈的映像，前面放 Caddy 自動處理 HTTPS。bot 金鑰由環境變數 `ARENA_BOT_KEYS` 提供，不放進倉庫；`.env.example` 裡的 `dev-key-*` 只供本機測試。
 
-對打（`duel`）的戰績在 `GET /api/duels`，不計入混戰排行榜。
+對打（`ranked`，各 4 席）的戰績在 `GET /api/duels`，不計入混戰排行榜。
