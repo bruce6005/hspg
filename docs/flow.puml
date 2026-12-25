@@ -1,0 +1,82 @@
+@startuml flow
+' 現在的流程：誰用哪個 API。用 VS Code 的 PlantUML 外掛按 Alt+D 預覽，
+' 或 java -jar plantuml.jar -charset UTF-8 docs/flow.puml 產生 PNG。
+skinparam defaultFontName "Microsoft JhengHei"
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam ParticipantPadding 12
+title BG Arena 現在的流程（誰用哪個 API）
+
+actor "主辦者" as Admin
+actor "bot 作者" as User
+participant "bot 程式\n（作者的電腦）" as Bot
+participant "瀏覽器" as Web
+box "雲端主機" #F4F6FA
+  participant "後端\nSpring Boot" as BE
+  participant "引擎\ntaverngym" as EN
+  database "資料庫\nH2 (SQL)" as DB
+end box
+
+== 1. 註冊、登入、拿指令 ==
+Admin --> User : 私下給邀請碼（主機的 ARENA_INVITE_CODE）
+User -> Web : 在戰績頁註冊或登入
+Web -> BE : POST /api/account/register 或 /login
+BE -> DB : 存帳號（密碼雜湊）和 session
+BE --> Web : Set-Cookie arena_session
+User -> Web : 按「拿指令」
+Web -> BE : POST /api/account/key
+BE -> DB : 換成新金鑰的雜湊
+BE --> Web : 金鑰（只顯示這一次）
+Web --> User : 三行指令，已填好網址和金鑰
+note over Admin, User : 另一條路：主辦者改 ARENA_BOT_KEYS 直接發金鑰
+
+== 2. 上來排隊（把指令貼到終端機）==
+User -> Bot : 下載 /example_bot.py 並執行
+Bot -> BE : 開 WebSocket /play
+Bot -> BE : hello {key}
+BE -> DB : 比對金鑰雜湊
+BE --> Bot : welcome {bot, turn_seconds}
+Bot -> BE : ready {mode}
+BE --> Bot : queued {waiting}
+note right of BE
+  湊到兩個 bot 就開桌；
+  等滿 30 秒沒人，就和內建 bot 開桌。
+  空位一律由內建 bot 補滿八席。
+end note
+BE -> EN : POST /games {seed}
+BE --> Bot : game_start {seat, seats}
+
+== 3. 對局（同一條連線，不是一次一個 HTTP 請求）==
+loop 每回合，直到出局或拿第一
+  loop 這個席位還有事要做
+    BE -> EN : GET /games/{id}/seats/{seat}
+    BE --> Bot : state {seq, legal, view, seconds_left}
+    Bot -> Bot : 自己的程式決定下一步
+    Bot -> BE : action {seq, action}
+    BE -> EN : POST /games/{id}/seats/{seat}/action
+    alt 動作不合法
+      BE --> Bot : rejected {reason}
+    end
+  end
+  BE -> EN : 內建 bot 的席位：POST …/bot-turn
+  note right of EN : 八席都結束回合後，引擎自己算完戰鬥
+  alt 超過回合時限
+    BE -> EN : POST …/force-end
+    BE --> Bot : turn_forced
+  end
+end
+BE --> Bot : game_over {placement}
+BE -> EN : GET /games/{id}/log
+BE -> DB : 存對局：種子、動作紀錄、名次
+BE -> EN : POST /replay/summary
+BE -> DB : 存逐回合摘要
+
+== 4. 看結果（不用金鑰）==
+User -> Web : 打開網站
+Web -> BE : GET /api/leaderboard、/api/games
+BE -> DB : 查詢
+Web -> BE : GET /api/games/{id}/replay?seat=
+BE -> EN : POST /replay/seats/{seat}（用種子和動作紀錄重算）
+Web -> BE : GET /api/bots/{名稱}/games
+BE -> DB : 讀已存的摘要
+@enduml

@@ -13,7 +13,7 @@ sudo usermod -aG docker $USER && newgrp docker
 git clone https://github.com/bruce6005/hspg.git && cd hspg/deploy
 cp .env.example .env
 
-# 3. 編輯 .env：填 ARENA_DOMAIN 和 ARENA_BOT_KEYS
+# 3. 編輯 .env：填 ARENA_DOMAIN，以及 ARENA_INVITE_CODE（讓人在網站註冊）或 ARENA_BOT_KEYS（直接發金鑰）
 nano .env
 
 # 4. 啟動
@@ -25,7 +25,11 @@ docker compose ps
 
 沒有自己的網域時，把主機 IP 寫進 sslip.io 的名稱（IP 是 203.0.113.7 就填 `203-0-113-7.sslip.io`），一樣會自動取得 HTTPS 憑證。
 
-## 金鑰
+## 讓人自己註冊
+
+在 `.env` 設 `ARENA_INVITE_CODE`，把這組邀請碼傳給要參加的人。他們在網站上註冊、登入，按「拿指令」就能拿到自己的金鑰和可以直接貼上的指令。換掉邀請碼後，舊碼不能再註冊，已經註冊的帳號不受影響。留空就是不開放註冊。
+
+## 直接發金鑰
 
 每個 bot 一把，產生方式：
 

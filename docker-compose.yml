@@ -1,29 +1,63 @@
 # Local or single-machine deployment: docker compose up --build
+#
+#   bots, browsers --> backend --> engine-1..4   (rules; a game stays on the engine that made it)
+#                         |
+#                         +-----> db             (PostgreSQL: accounts, sessions, finished games)
+
+x-engine: &engine
+  build:
+    context: .
+    dockerfile: engine/Dockerfile
+  image: ${ENGINE_IMAGE:-bg-arena-engine:local}
+  restart: unless-stopped
+  expose:
+    - "8090"
+
 services:
-  engine:
-    build:
-      context: .
-      dockerfile: engine/Dockerfile
-    image: ${ENGINE_IMAGE:-bg-arena-engine:local}
+  # One engine process uses one CPU core, so there are several. To change how many, add or remove
+  # a service here and in ARENA_ENGINE_URL below.
+  engine-1: *engine
+  engine-2: *engine
+  engine-3: *engine
+  engine-4: *engine
+
+  db:
+    image: postgres:17-alpine
     restart: unless-stopped
-    expose:
-      - "8090"
+    environment:
+      POSTGRES_DB: arena
+      POSTGRES_USER: arena
+      POSTGRES_PASSWORD: ${ARENA_DB_PASSWORD:-arena-local}
+    # Reachable from this machine only, for looking at the tables (see docs/design.md).
+    ports:
+      - "127.0.0.1:${ARENA_DB_PORT:-5432}:5432"
+    volumes:
+      - arena_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arena -d arena"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   backend:
     build: ./backend
     image: ${BACKEND_IMAGE:-bg-arena-backend:local}
     restart: unless-stopped
     depends_on:
-      - engine
+      db:
+        condition: service_healthy
+      engine-1:
+        condition: service_started
     environment:
-      ARENA_ENGINE_URL: http://engine:8090
+      ARENA_ENGINE_URL: ${ARENA_ENGINE_URL:-http://engine-1:8090,http://engine-2:8090,http://engine-3:8090,http://engine-4:8090}
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
+      ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}
       ARENA_TURN_SECONDS: ${ARENA_TURN_SECONDS:-60}
-      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/arena
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/arena
+      SPRING_DATASOURCE_USERNAME: arena
+      SPRING_DATASOURCE_PASSWORD: ${ARENA_DB_PASSWORD:-arena-local}
     ports:
       - "${ARENA_PORT:-8080}:8080"
-    volumes:
-      - arena_data:/data
 
 volumes:
-  arena_data:
+  arena_db:

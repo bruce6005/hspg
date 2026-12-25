@@ -6,6 +6,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.stereotype.Service;
 
@@ -33,19 +36,42 @@ public class EngineClient {
     private final HttpClient http = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(3)).build();
+    private static final Duration SHORT = Duration.ofSeconds(10);
     private final ObjectMapper json = new ObjectMapper();
-    private final String base;
+    /** One or more engine processes. A game lives in the memory of the one that created it. */
+    private final List<String> bases;
+    private final AtomicInteger next = new AtomicInteger();
 
     public EngineClient(ArenaProperties props) {
-        this.base = props.engineUrl().replaceAll("/+$", "");
+        this.bases = Arrays.stream(props.engineUrl().split(",")).map(String::trim).filter(u -> !u.isEmpty())
+                .map(u -> u.replaceAll("/+$", "")).toList();
+        if (bases.isEmpty()) {
+            throw new IllegalStateException("arena.engine-url is empty");
+        }
+    }
+
+    public int engines() {
+        return bases.size();
     }
 
     public JsonNode health() {
-        return call("GET", "/health", null);
+        return call(bases.get(0), "GET", "/health", null, SHORT);
     }
 
+    /**
+     * Starts a game on the next engine in turn. The id returned here is "<engine number>.<the
+     * engine's own id>", so every later call for this game finds the same engine again without
+     * the backend keeping a table of where games are.
+     */
     public JsonNode create(long seed) {
-        return call("POST", "/games", "{\"seed\":" + seed + "}");
+        int i = Math.floorMod(next.getAndIncrement(), bases.size());
+        JsonNode made = call(bases.get(i), "POST", "/games", "{\"seed\":" + seed + "}", SHORT);
+        return json.createObjectNode().put("id", i + "." + made.get("id").asText());
+    }
+
+    /** Stateless work (replays) is spread over the engines too. */
+    private String any() {
+        return bases.get(Math.floorMod(next.getAndIncrement(), bases.size()));
     }
 
     public JsonNode status(String gameId) {
@@ -76,8 +102,28 @@ public class EngineClient {
         call("DELETE", "/games/" + gameId, null);
     }
 
+    /**
+     * What the replay page shows for one seat of a finished game. seedAndLog is the stored
+     * {"seed":..,"log":..} text. The engine re-runs the whole game, so this may take seconds.
+     */
+    public JsonNode replaySeat(String seedAndLog, int seat) {
+        return call(any(), "POST", "/replay/seats/" + seat, seedAndLog, Duration.ofSeconds(60));
+    }
+
+    /** Per turn and seat: board strength, opponent, result, tier, health, running bonuses. */
+    public JsonNode summary(String seedAndLog) {
+        return call(any(), "POST", "/replay/summary", seedAndLog, Duration.ofSeconds(60));
+    }
+
+    /** For calls about one game: path starts with "/games/<engine number>.<id>". */
     private JsonNode call(String method, String path, String body) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(10));
+        int dot = path.indexOf('.');
+        int engine = Integer.parseInt(path.substring("/games/".length(), dot));
+        return call(bases.get(engine), method, "/games/" + path.substring(dot + 1), body, SHORT);
+    }
+
+    private JsonNode call(String base, String method, String path, String body, Duration timeout) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout);
         if (body == null) {
             b.method(method, HttpRequest.BodyPublishers.noBody());
         } else {

@@ -6,7 +6,10 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+
+import com.bgarena.modules.auth.model.Bot;
 import jakarta.persistence.Table;
 
 @Entity
@@ -17,14 +20,16 @@ public class SeatRecord {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "game_id")
     private GameRecord game;
 
     @Column(nullable = false)
     private int seat;
 
     /** Null for a built-in bot. */
-    @Column(length = 40)
-    private String bot;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "bot_id")
+    private Bot bot;
 
     @Column(nullable = false)
     private int placement;
@@ -43,7 +48,7 @@ public class SeatRecord {
     protected SeatRecord() {
     }
 
-    public SeatRecord(GameRecord game, int seat, String bot, int placement, String hero, String heroZh, int timeouts,
+    public SeatRecord(GameRecord game, int seat, Bot bot, int placement, String hero, String heroZh, int timeouts,
             int takenOverRounds) {
         this.game = game;
         this.seat = seat;
@@ -57,7 +62,9 @@ public class SeatRecord {
 
     public GameRecord getGame() { return game; }
     public int getSeat() { return seat; }
-    public String getBot() { return bot; }
+    public Bot getBot() { return bot; }
+    /** The bot's name, or null for a built-in bot. */
+    public String getBotName() { return bot == null ? null : bot.getName(); }
     public int getPlacement() { return placement; }
     public String getHero() { return hero; }
     public String getHeroZh() { return heroZh; }

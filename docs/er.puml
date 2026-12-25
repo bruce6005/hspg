@@ -1,0 +1,57 @@
+@startuml er
+!pragma layout smetana
+skinparam shadowing false
+skinparam defaultFontName "Microsoft JhengHei"
+hide circle
+hide methods
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+title 資料表與關聯（backend/src/main/resources/db/migration/V1__schema.sql）
+
+class bots {
+  **id** bigint <<PK>>
+  --
+  name varchar(40) <<unique>>
+  key_hash varchar(64) <<unique>>
+  password_hash varchar(200) 可空
+  created_at timestamptz
+}
+class sessions {
+  **id** bigint <<PK>>
+  --
+  token_hash varchar(64) <<unique>>
+  bot_id bigint <<FK>>
+  expires_at timestamptz
+}
+class games {
+  **id** bigint <<PK>>
+  --
+  table_id varchar(16)
+  mode 'practice' | 'ranked'
+  seed bigint
+  started_at, ended_at timestamptz
+  turns int
+  bot_seats int（0 到 8）
+  action_log text
+  summary text 可空
+}
+class seats {
+  **id** bigint <<PK>>
+  --
+  game_id bigint <<FK>>
+  seat int（0 到 7）
+  bot_id bigint <<FK>> 可空
+  placement int（1 到 8）
+  hero, hero_zh
+  timeouts int
+  taken_over_rounds int
+  ..
+  unique (game_id, seat)
+}
+
+bots "1" -- "0..*" sessions : 一個帳號可在多個瀏覽器登入\n刪帳號時一起刪
+games "1" -- "8" seats : 一場八個座位\n刪對局時一起刪
+bots "0..1" -- "0..*" seats : 空值表示內建 bot
+@enduml

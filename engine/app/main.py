@@ -4,13 +4,17 @@ It holds no rules of its own. One process keeps the live games in memory; the ba
 only caller. Every applied action is appended to the game's log, so a game can be replayed from
 (seed, log).
 """
+import hashlib
 import json
 import threading
 import uuid
+from collections import OrderedDict
 
 import taverngym as tg
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+from app import replay as replay_view
 
 END_TURN = 0
 SEATS = 8
@@ -18,6 +22,9 @@ SEATS = 8
 app = FastAPI(title="bg-arena engine")
 _games: dict[str, "Live"] = {}
 _games_lock = threading.Lock()
+_replays: "OrderedDict[str, dict]" = OrderedDict()  # finished games never change, so keep a few
+_replays_lock = threading.Lock()
+REPLAYS_KEPT = 32
 
 
 class Live:
@@ -182,3 +189,35 @@ def replay(body: Replay):
     except ValueError as e:
         raise HTTPException(409, f"log does not replay: {e}")
     return live.status()
+
+
+@app.post("/replay/seats/{seat}")
+def replay_seat(seat: int, body: Replay):
+    """What the replay page shows for one seat: each decision with the cards around it, and every
+    combat frame by frame."""
+    _seat(seat)
+    key = hashlib.sha1(json.dumps([body.seed, seat, body.log]).encode()).hexdigest()
+    with _replays_lock:
+        hit = _replays.get(key)
+        if hit is not None:
+            _replays.move_to_end(key)
+            return hit
+    try:
+        out = replay_view.build(body.seed, body.log, seat)
+    except ValueError as e:
+        raise HTTPException(409, f"log does not replay: {e}")
+    with _replays_lock:
+        _replays[key] = out
+        while len(_replays) > REPLAYS_KEPT:
+            _replays.popitem(last=False)
+    return out
+
+
+@app.post("/replay/summary")
+def replay_summary(body: Replay):
+    """Per turn and seat: board strength, opponent, result, tier, health and running bonuses.
+    The backend stores the answer with the game, so this runs once per game."""
+    try:
+        return replay_view.summary(body.seed, body.log)
+    except ValueError as e:
+        raise HTTPException(409, f"log does not replay: {e}")

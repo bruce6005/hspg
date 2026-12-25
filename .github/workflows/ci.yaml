@@ -44,6 +44,8 @@ jobs:
           java-version: '17'
           distribution: temurin
           cache: maven
+      - name: The example bot served by the site is the one in bots/
+        run: cmp bots/example_bot.py backend/src/main/resources/static/example_bot.py
       - name: Build and test
         working-directory: backend
         run: ./mvnw -B verify

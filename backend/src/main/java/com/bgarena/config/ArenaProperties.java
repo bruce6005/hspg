@@ -12,5 +12,7 @@ public record ArenaProperties(
         int rankedMaxWaitSeconds,
         long lobbyWaitMs,
         int pingSeconds,
-        String botKeys) {
+        String botKeys,
+        /** People who know this may make an account on the website. Empty: registration is closed. */
+        String inviteCode) {
 }

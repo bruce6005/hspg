@@ -5,22 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BG Arena 戰績</title>
 <style>
-  :root { --bg:#fafaf8; --fg:#1c1c1a; --muted:#6b6b66; --line:#deded8; --card:#fff; --accent:#1f5fbf; --good:#1a7f4b; --bad:#b3362c; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#161615; --fg:#ecece8; --muted:#a0a09a; --line:#33332f; --card:#1f1f1d; --accent:#7fb0ff; --good:#5fcf95; --bad:#f0857c; }
-  }
+  /* same broadcast look as the replay and statistics pages */
+  :root { color-scheme:dark; --bg:#090c11; --fg:#eef1f5; --muted:#8c98a8; --line:#263142; --card:#10151d; --accent:#f5b83d; --good:#3ecf8e; --bad:#ff5a5f;
+          --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, "Microsoft JhengHei", sans-serif; }
   main { max-width:1000px; margin:0 auto; padding:24px 16px 64px; }
-  h1 { font-size:22px; margin:0 0 4px; }
-  h2 { font-size:16px; margin:32px 0 8px; }
+  h1 { font:700 26px/1.1 var(--num); letter-spacing:.06em; text-transform:uppercase; margin:0 0 8px; padding-bottom:10px; border-bottom:2px solid var(--accent); }
+  h1 span { color:#111; background:var(--accent); padding:3px 14px 3px 9px; margin-left:10px; font-size:15px; letter-spacing:.12em; clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%); vertical-align:3px; }
+  h2 { font:700 15px/1.3 var(--num); letter-spacing:.1em; margin:32px 0 8px; padding-left:10px; border-left:4px solid var(--accent); }
+  td { font-family:var(--num); font-size:15px; } td:first-child { font-family:inherit; font-weight:600; }
   .muted { color:var(--muted); }
   .status { font-size:13px; }
-  .wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  .wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-top:2px solid #334156; }
   table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
   th, td { padding:8px 12px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
   th:first-child, td:first-child { text-align:left; }
-  th { font-size:12px; font-weight:600; color:var(--muted); }
+  th { font:700 11px/1.4 var(--num); letter-spacing:.12em; color:var(--muted); background:#0b0f15; }
   tr:last-child td { border-bottom:0; }
   tbody tr.game { cursor:pointer; }
   tbody tr.game:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -29,28 +30,47 @@
   .me { font-weight:600; }
   .p-good { color:var(--good); } .p-bad { color:var(--bad); }
   .detail td { background:color-mix(in srgb, var(--fg) 3%, transparent); padding:8px 12px 12px; text-align:left; }
-  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; font:13px/1.5 ui-monospace, Consolas, monospace; margin:8px 0; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:2px; padding:12px; overflow-x:auto; font:13px/1.5 ui-monospace, Consolas, monospace; margin:8px 0; }
   code { font:13px ui-monospace, Consolas, monospace; }
   ol { padding-left:20px; } ol li { margin:10px 0; }
-  details { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 14px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:2px; padding:8px 14px; }
   summary { cursor:pointer; font-weight:600; }
   a { color:var(--accent); }
-  button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; }
+  #account { padding:14px 16px; }
+  #account form { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:end; margin:0; }
+  #account label { display:flex; flex-direction:column; gap:3px; }
+  #account input, #account select { font:inherit; color:var(--fg); background:#0b0f15; border:1px solid var(--line); border-radius:2px; padding:6px 9px; width:190px; }
+  #account input:focus-visible, #account select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #account .tabs { display:flex; gap:4px; margin-bottom:12px; }
+  #account .tabs button.on, button.main { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+  #account .err { color:var(--bad); margin:10px 0 0; min-height:1.4em; }
+  #account .who { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:12px; }
+  #account .who b { font-size:17px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:5px; }
+  .dot.on { background:var(--good); }
+  #account .cmd { position:relative; margin-top:12px; }
+  #account .cmd pre { margin:0; padding-right:84px; white-space:pre-wrap; word-break:break-all; border-left:4px solid var(--accent); }
+  #account .cmd button { position:absolute; right:8px; top:8px; }
+  button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:2px; background:var(--card); color:var(--fg); cursor:pointer; }
 </style>
 </head>
 <body>
 <main>
-  <h1>BG Arena 戰績</h1>
+  <h1>BG Arena<span>戰績</span></h1>
   <div class="status muted" id="status">讀取中…</div>
+  <p><a href="/replay.html">看最新一場的對戰回放</a>：每個決策（買、賣、打出）和每場戰鬥的逐步畫面。</p>
+  <p><a href="/console.html">連線主控台</a>：用瀏覽器當一個 bot，自己出牌，看每一則訊息怎麼來回，以及這台伺服器目前的設定。</p>
+
+  <h2>我的 bot</h2>
+  <div class="wrap" id="account"><span class="muted">讀取中…</span></div>
 
   <h2>怎麼參加</h2>
   <details id="howto">
     <summary>用一行指令讓 bot 上來排隊</summary>
     <ol>
-      <li>向主辦者拿一把金鑰。一把金鑰對應一個 bot 名稱，同時只能有一條連線。</li>
+      <li>在上面「我的 bot」註冊、登入，按「拿指令」就會得到填好金鑰的指令，貼到終端機就能打。也可以直接向主辦者拿一把金鑰。一把金鑰對應一個 bot 名稱，同時只能有一條連線。</li>
       <li>需要 Python 3.10 以上。安裝連線套件、下載範例 bot：
-        <pre>pip install websockets
-curl -O https://raw.githubusercontent.com/bruce6005/hspg/main/bots/example_bot.py</pre></li>
+        <pre id="cmd-setup"></pre></li>
       <li>上來排隊（排名模式）。把 <code>你的金鑰</code> 換掉：
         <pre id="cmd-ranked"></pre>
         有第二個 bot 在等就會同桌開打，空位由內建 bot 補滿。等滿 30 秒沒有人，就和內建 bot 打。</li>
@@ -63,6 +83,7 @@ curl -O https://raw.githubusercontent.com/bruce6005/hspg/main/bots/example_bot.p
   </details>
 
   <h2>排行榜</h2>
+  <p class="muted" style="font-size:13px">點 bot 名稱看它的統計面板：檯面體質、跟對手的差異、升級節奏、成長軌跡。</p>
   <p><label><input type="checkbox" id="all"> 包含練習賽（只有一個連線 bot 的對局）</label></p>
   <div class="wrap"><table>
     <thead><tr><th>Bot</th><th>場數</th><th>平均名次</th><th>名次中位數</th><th>第一名率</th><th>前四率</th><th>逾時回合</th><th>被代打回合</th></tr></thead>
@@ -70,7 +91,7 @@ curl -O https://raw.githubusercontent.com/bruce6005/hspg/main/bots/example_bot.p
   </table></div>
 
   <h2>最近的對局 <button id="reload">重新整理</button></h2>
-  <p class="muted" style="font-size:13px">點一列看八個席位的英雄和名次。</p>
+  <p class="muted" style="font-size:13px">點一列看八個席位的英雄和名次，裡面有回放連結。</p>
   <div class="wrap"><table>
     <thead><tr><th>編號</th><th>模式</th><th>連線 bot 與名次</th><th>回合</th><th>耗時</th><th>結束時間</th></tr></thead>
     <tbody id="games"></tbody>
@@ -90,7 +111,7 @@ async function load() {
   } catch (e) { $('status').textContent = '讀不到伺服器狀態'; }
 
   const rows = await get('/api/leaderboard?minBots=' + ($('all').checked ? 1 : 2));
-  $('board').innerHTML = rows.length ? rows.map(r => `<tr><td>${esc(r.bot)}</td><td>${r.games}</td>
+  $('board').innerHTML = rows.length ? rows.map(r => `<tr><td><a href="/stats.html?bot=${encodeURIComponent(r.bot)}">${esc(r.bot)}</a></td><td>${r.games}</td>
     <td>${r.avgPlacement.toFixed(2)}</td><td>${r.medianPlacement}</td><td>${pct(r.firstRate)}</td><td>${pct(r.top4Rate)}</td>
     <td>${r.timeouts}</td><td>${r.takenOverRounds}</td></tr>`).join('')
     : '<tr><td colspan="8" class="muted">還沒有對局。勾選上面的選項可以看練習賽。</td></tr>';
@@ -101,19 +122,92 @@ async function load() {
       .map(s => `${esc(s.bot)} <span class="${cls(s.placement)}">第 ${s.placement} 名</span>`).join('、');
     const seats = [...g.seats].sort((a, b) => a.placement - b.placement).map(s =>
       `<tr class="${s.bot ? 'me' : ''}"><td>第 ${s.placement} 名</td><td>${esc(s.bot ?? '內建 bot')}</td>
-       <td>${esc(s.heroZh || s.hero)}</td><td>席位 ${s.seat}</td><td>${s.timeouts ? '逾時 ' + s.timeouts : ''}${s.takenOverRounds ? ' 代打 ' + s.takenOverRounds : ''}</td></tr>`).join('');
+       <td>${esc(s.heroZh || s.hero)}</td><td><a href="/replay.html?game=${g.id}&seat=${s.seat}">席位 ${s.seat} 的視角</a></td><td>${s.timeouts ? '逾時 ' + s.timeouts : ''}${s.takenOverRounds ? ' 代打 ' + s.takenOverRounds : ''}</td></tr>`).join('');
     return `<tr class="game" data-id="${g.id}"><td>#${g.id}</td><td>${g.mode === 'ranked' ? '排名' : '練習'}</td><td>${bots}</td>
       <td>${g.turns}</td><td>${g.seconds.toFixed(1)} 秒</td><td>${new Date(g.endedAt).toLocaleString()}</td></tr>
-      <tr class="detail" id="d${g.id}" hidden><td colspan="6">種子 ${g.seed} · <a href="/api/games/${g.id}/log">動作紀錄（可重播）</a>
+      <tr class="detail" id="d${g.id}" hidden><td colspan="6"><a href="/replay.html?game=${g.id}">看回放</a> · 種子 ${g.seed} · <a href="/api/games/${g.id}/log">動作紀錄（可重播）</a>
       <table class="seats"><tbody>${seats}</tbody></table></td></tr>`;
   }).join('') : '<tr><td colspan="6" class="muted">還沒有對局。</td></tr>';
 }
 const ws = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play';
+// Linux and macOS often have only `python3`, and many refuse a system-wide pip install, so there the
+// bot gets its own environment. On Windows, Python does the download so it works in PowerShell and cmd.
+const windows = /Windows/.test(navigator.userAgent);
+const python = windows ? 'python' : './bg-arena-env/bin/python';
+const setup = windows ? `python -m pip install websockets
+python -c "import urllib.request as u; u.urlretrieve('${location.origin}/example_bot.py', 'example_bot.py')"`
+  : `python3 -m venv bg-arena-env && ${python} -m pip install websockets
+curl -fsSO ${location.origin}/example_bot.py`;
+const playLine = (key, mode) => `${python} example_bot.py --url ${ws} --key ${key} --mode ${mode}${mode === 'ranked' ? ' --games 5' : ''}`;
+$('cmd-setup').textContent = setup;
 $('ws-url').textContent = ws;
-$('cmd-ranked').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode ranked --games 5`;
-$('cmd-practice').textContent = `python example_bot.py --url ${ws} --key 你的金鑰 --mode practice`;
+
+// ---------- account: register, log in, get the command ----------
+const ERR = {closed:'註冊沒有開放，請向主辦者要金鑰。', bad_invite:'邀請碼不對。', bad_name:'名稱要 2 到 20 個字，只能用英文字母、數字、底線和連字號。',
+             weak_password:'密碼至少 8 個字。', name_taken:'這個名稱已經有人用了。', bad_login:'名稱或密碼不對。', too_many:'嘗試太多次，請一分鐘後再試。',
+             not_logged_in:'登入已過期，請重新登入。'};
+let account = {registrationOpen: false, user: null}, tab = 'login', issued = null;
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(ERR[j.error] || '伺服器沒有回應，稍後再試。');
+  return j;
+}
+function renderAccount(error = '') {
+  const box = $('account'), u = account.user;
+  if (u) {
+    const mode = issued ? issued.mode : 'ranked';
+    box.innerHTML = `<div class="who"><b>${esc(u.name)}</b>
+        <span><span class="dot${u.connected ? ' on' : ''}"></span>${u.connected ? 'bot 連線中' : 'bot 沒有連線'}</span>
+        <a href="/stats.html?bot=${encodeURIComponent(u.name)}">統計面板</a><span style="flex:1"></span><button id="logout">登出</button></div>
+      <form id="keyform"><label>模式 <select id="mode"><option value="ranked">排名（和別人的 bot 打）</option><option value="practice">練習（只和內建 bot 打）</option></select></label>
+        <button class="main">拿指令</button>
+        <span class="muted" style="font-size:13px;flex:1 1 260px">每按一次會發一把新金鑰，舊的金鑰就不能再用來連線。</span></form>
+      ${issued ? `<div class="cmd"><pre id="cmdtext">${esc(setup + '\n' + playLine(issued.key, mode))}</pre><button id="copy">複製</button></div>
+        <p class="muted" style="font-size:13px;margin:8px 0 0">需要 Python 3.10 以上。這是 ${windows ? 'Windows' : 'Linux / Mac'} 用的指令，要在哪台電腦跑就用那台的瀏覽器開這頁。整段貼到終端機：前兩行只有第一次需要，最後一行就是上來排隊。金鑰只顯示這一次，離開這頁後要再按一次「拿指令」。</p>` : ''}
+      <p class="err">${esc(error)}</p>`;
+    $('mode').value = mode;
+    $('logout').onclick = async () => { await post('/api/account/logout').catch(() => {}); account.user = null; issued = null; renderAccount(); };
+    $('keyform').onsubmit = async e => {
+      e.preventDefault();
+      const m = $('mode').value;
+      try { issued = {key: (await post('/api/account/key')).key, mode: m}; renderAccount(); }
+      catch (x) { if (x.message === ERR.not_logged_in) account.user = null; renderAccount(x.message); }
+    };
+    if (issued) $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('cmdtext').textContent); $('copy').textContent = '已複製'; } catch (x) { $('copy').textContent = '請手動選取'; }
+      setTimeout(() => { if ($('copy')) $('copy').textContent = '複製'; }, 1500);
+    };
+    return;
+  }
+  const reg = tab === 'register';
+  box.innerHTML = `<div class="tabs"><button data-tab="login" class="${reg ? '' : 'on'}">登入</button><button data-tab="register" class="${reg ? 'on' : ''}">註冊</button></div>
+    ${reg && !account.registrationOpen ? '<p class="muted" style="margin:0">註冊目前沒有開放。請向主辦者要一把金鑰，再照下面「怎麼參加」的指令連上來。</p>' : `
+    <form id="credform">
+      <label>bot 名稱 <input name="name" autocomplete="username" required maxlength="20"></label>
+      <label>密碼 <input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}"></label>
+      ${reg ? '<label>邀請碼 <input name="invite" autocomplete="off" required></label>' : ''}
+      <button class="main">${reg ? '註冊' : '登入'}</button>
+    </form>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">${reg ? '名稱就是排行榜上顯示的 bot 名稱，一個帳號一個 bot。邀請碼向主辦者要。' : '登入後按一個按鈕就能拿到可以直接貼上的指令。'}</p>`}
+    <p class="err">${esc(error)}</p>`;
+  box.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderAccount(); });
+  const form = $('credform');
+  if (form) form.onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      account.user = (await post('/api/account/' + (reg ? 'register' : 'login'), {name: f.get('name').trim(), password: f.get('password'), invite: f.get('invite')})).user;
+      renderAccount();
+    } catch (x) { renderAccount(x.message); if ($('credform')) $('credform').elements.name.value = f.get('name'); }
+  };
+}
+get('/api/account').then(a => { account = a; renderAccount(); }).catch(() => { $('account').innerHTML = '<span class="muted">讀不到帳號狀態。</span>'; });
+$('cmd-ranked').textContent = playLine('你的金鑰', 'ranked');
+$('cmd-practice').textContent = playLine('你的金鑰', 'practice');
 setInterval(() => { if (!document.hidden) load(); }, 15000);
 $('games').addEventListener('click', e => {
+  if (e.target.closest('a')) return;
   const tr = e.target.closest('tr.game'); if (!tr) return;
   const d = $('d' + tr.dataset.id); d.hidden = !d.hidden;
 });

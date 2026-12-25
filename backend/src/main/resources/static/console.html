@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BG Arena 連線主控台</title>
+<style>
+  /* same broadcast look as the other pages */
+  :root { color-scheme:dark; --bg:#090c11; --fg:#eef1f5; --muted:#8c98a8; --line:#263142; --card:#10151d; --accent:#f5b83d; --good:#3ecf8e; --bad:#ff5a5f;
+          --up:#3b9bff; --down:#f5b83d;
+          --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif; --mono:ui-monospace,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,"Microsoft JhengHei",sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font:700 26px/1.1 var(--num); letter-spacing:.06em; text-transform:uppercase; margin:0 0 8px; padding-bottom:10px; border-bottom:2px solid var(--accent); }
+  h1 span { color:#111; background:var(--accent); padding:3px 14px 3px 9px; margin-left:10px; font-size:15px; letter-spacing:.12em; clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%); vertical-align:3px; }
+  h2 { font:700 15px/1.3 var(--num); letter-spacing:.1em; margin:28px 0 8px; padding-left:10px; border-left:4px solid var(--accent); }
+  a { color:var(--accent); }
+  .muted { color:var(--muted); } .small { font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-top:2px solid #334156; padding:14px 16px; }
+  button { font:inherit; padding:5px 12px; border:1px solid var(--line); border-radius:2px; background:var(--card); color:var(--fg); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.main { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  input[type=password], input[type=text], select { font:inherit; color:var(--fg); background:#0b0f15; border:1px solid var(--line); border-radius:2px; padding:6px 9px; }
+  label { font-size:13px; color:var(--muted); }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 12px; align-items:end; }
+  .controls label.f { display:flex; flex-direction:column; gap:3px; }
+  .controls label.c { display:flex; gap:6px; align-items:center; padding-bottom:6px; }
+
+  /* the wire: who talks to whom */
+  .wire { display:grid; grid-template-columns:1fr auto 1fr auto 1fr; gap:0; align-items:stretch; }
+  .node { background:var(--card); border:1px solid var(--line); border-top:2px solid #334156; padding:10px 14px; min-width:0; }
+  .node b { font:700 14px var(--num); letter-spacing:.08em; display:block; }
+  .node .n { font:700 22px/1.2 var(--num); font-variant-numeric:tabular-nums; }
+  .link { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:0 10px; font:12px var(--mono); color:var(--muted); white-space:nowrap; }
+  .link i { display:block; width:100%; min-width:70px; height:2px; background:var(--line); margin:5px 0; position:relative; }
+  .link.live i { background:var(--good); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:6px; }
+  .dot.on { background:var(--good); } .dot.bad { background:var(--bad); }
+
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+  .kv { display:flex; flex-wrap:wrap; gap:6px 18px; font-family:var(--num); }
+  .kv div span { color:var(--muted); font-size:12px; letter-spacing:.08em; margin-right:6px; }
+  .kv div b { font-size:18px; font-variant-numeric:tabular-nums; }
+  .zone { margin-top:10px; }
+  .zone > span { font:700 11px var(--num); letter-spacing:.12em; color:var(--muted); display:block; margin-bottom:4px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { border:1px solid var(--line); background:#0b0f15; padding:2px 8px; font-size:13px; border-radius:2px; }
+  .chip em { font-style:normal; font-family:var(--num); color:var(--accent); margin-left:6px; }
+  .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .acts button { font-size:13px; text-align:left; }
+  .acts button small { color:var(--muted); margin-left:6px; }
+  .timer { height:4px; background:var(--line); margin-top:10px; }
+  .timer i { display:block; height:100%; background:var(--accent); width:0; }
+
+  #log { max-height:620px; overflow-y:auto; font:13px/1.45 var(--mono); border:1px solid var(--line); background:#0b0f15; }
+  .m { border-bottom:1px solid var(--line); }
+  .m summary { display:grid; grid-template-columns:74px 22px 106px 1fr 62px; gap:8px; padding:4px 10px; cursor:pointer; list-style:none; align-items:baseline; }
+  .m summary::-webkit-details-marker { display:none; }
+  .m summary:hover { background:color-mix(in srgb,var(--fg) 5%,transparent); }
+  .m .t { color:var(--muted); } .m .sz { color:var(--muted); text-align:right; }
+  .m .d { font-weight:700; } .m.up .d { color:var(--up); } .m.down .d { color:var(--down); }
+  .m .ty { font-weight:700; } .m.err .ty { color:var(--bad); }
+  .m .s { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+  .m .body { padding:6px 10px 10px 40px; }
+  .m .why { font-family:system-ui,"Microsoft JhengHei",sans-serif; color:var(--fg); margin:0 0 6px; }
+  .m pre { margin:0; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; color:var(--muted); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:6px; }
+  .legend b.u { color:var(--up); } .legend b.dn { color:var(--down); }
+
+  table { border-collapse:collapse; width:100%; }
+  th, td { padding:7px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font:700 11px/1.4 var(--num); letter-spacing:.12em; color:var(--muted); background:#0b0f15; white-space:nowrap; }
+  td.v { font:700 16px var(--num); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  code { font:13px var(--mono); }
+  .wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-top:2px solid #334156; }
+  ol { padding-left:20px; margin:0; } ol li { margin:8px 0; }
+  @media (max-width:860px) { .cols { grid-template-columns:1fr; } .wire { grid-template-columns:1fr; } .link { flex-direction:row; padding:6px 0; gap:8px; } .link i { min-width:30px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>BG Arena<span>連線主控台</span></h1>
+  <div class="small muted"><a href="/">回戰績頁</a>　用瀏覽器當一個 bot：自己連線、自己出牌，看每一則訊息怎麼來回。</div>
+
+  <h2>線路</h2>
+  <div class="wire">
+    <div class="node"><b>這個分頁（bot）</b><div class="small muted">送出 <span class="n" id="n-up">0</span> 則，<span id="b-up">0 B</span></div></div>
+    <div class="link" id="l1"><span>WebSocket <code>/play</code></span><i></i><span>JSON，一條長連線</span></div>
+    <div class="node"><b>後端（Spring Boot）</b><div class="small muted">收到 <span class="n" id="n-down">0</span> 則，<span id="b-down">0 B</span></div><div class="small muted" id="be">連線中 bot —，進行中的桌 —</div></div>
+    <div class="link" id="l2"><span>HTTP</span><i></i><span>只有後端連得到</span></div>
+    <div class="node"><b>引擎（Python + 規則模擬器）</b><div class="small" id="eng"><span class="dot"></span>讀取中…</div><div class="small muted">每個動作後端都會問引擎一次</div></div>
+  </div>
+
+  <h2>連線</h2>
+  <div class="card">
+    <div class="controls">
+      <label class="f">bot 金鑰<input type="password" id="key" autocomplete="off" spellcheck="false" style="width:260px"></label>
+      <label class="f">模式<select id="mode"><option value="practice">練習（立刻開桌，其餘七席內建 bot）</option><option value="ranked">排名（等其他 bot）</option></select></label>
+      <button class="main" id="connect">連線</button>
+      <button id="ready" disabled>開始一場</button>
+      <button id="close" disabled>中斷連線</button>
+      <label class="c"><input type="checkbox" id="auto"> 自動出牌</label>
+      <label class="f">自動出牌的間隔<select id="speed"><option value="1200">慢（1.2 秒）</option><option value="400" selected>中（0.4 秒）</option><option value="0">不等</option></select></label>
+    </div>
+    <p class="small muted" style="margin:10px 0 0" id="hint">金鑰在戰績頁登入後按「拿指令」取得，本機測試可以用 <code>.env</code> 裡設定的那幾把。金鑰只留在這個分頁的記憶體裡，重新整理就清掉。</p>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>現在的局面</h2>
+      <div class="card" id="state"><span class="muted">還沒有收到 <code>state</code>。連線後按「開始一場」。</span></div>
+      <h2>可以試的事</h2>
+      <div class="card">
+        <ol class="small">
+          <li><button id="t-stale" disabled>送一個過期的 seq</button>　伺服器回 <code>rejected</code>，局面不變。</li>
+          <li><button id="t-illegal" disabled>送一個不在 legal 裡的動作</button>　同樣是 <code>rejected</code>；連續太多次會被代為結束回合。</li>
+          <li><button id="t-junk" disabled>送一則亂寫的訊息</button>　伺服器回 <code>error</code>，連線不斷。</li>
+          <li>不出牌等時間到：伺服器送 <code>turn_forced</code>，代你結束回合。</li>
+          <li>對局中按「中斷連線」再「連線」：<code>welcome</code> 的 <code>resumed</code> 會是 true，並直接收到當前的 <code>state</code>。</li>
+          <li>用同一把金鑰開第二個分頁連線：舊分頁會收到 <code>error</code>（replaced by a newer connection）後被關閉。</li>
+        </ol>
+      </div>
+    </div>
+    <div>
+      <h2>訊息紀錄</h2>
+      <div class="legend small"><span><b class="u">↑</b> 這個分頁送出</span><span><b class="dn">↓</b> 伺服器送來</span>
+        <label><input type="checkbox" id="showping"> 顯示心跳</label><button id="clear">清除</button></div>
+      <div id="log"></div>
+      <p class="small muted">點一行可以展開原始 JSON 和說明。<code>state</code> 的 <code>view</code> 很大，預設只顯示大小。最多保留 400 則。</p>
+    </div>
+  </div>
+
+  <h2>這台伺服器目前的設定</h2>
+  <div class="wrap"><table><thead><tr><th>環境變數</th><th>現在的值</th><th>作用</th></tr></thead><tbody id="cfg"><tr><td colspan="3" class="muted">讀取中…</td></tr></tbody></table></div>
+  <p class="small muted">用 Docker 時改專案根目錄的 <code>.env</code> 再執行 <code>docker compose up -d</code>；直接跑後端時改 <code>backend/.env</code>。金鑰（<code>ARENA_BOT_KEYS</code>）和邀請碼（<code>ARENA_INVITE_CODE</code>）不會顯示在這裡。</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const size = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB';
+
+const WHY = {
+  hello: '第一則一定是 hello，帶金鑰。後端用金鑰的雜湊找出是哪個 bot。',
+  welcome: '金鑰正確。resumed 為 true 表示你有一場還在進行的對局，接下來會直接收到 state。',
+  ready: '要求排進一桌。practice 立刻開桌；ranked 等到人數夠或等待時間到。',
+  queued: '已在排隊。waiting 是現在等待的 bot 數，needed 是開桌需要的數量。',
+  game_start: '開桌了。seat 是你的席位，seed 是這場的亂數種子；種子加上所有動作就能重播整場。',
+  state: '輪到你決定。legal 是現在能做的動作，view 是你這個席位看得到的完整局面。回覆時要照抄 seq。',
+  action: '你的決定：seq 照抄剛收到的 state，action 是 legal 裡的一個 id。後端把它交給引擎執行。',
+  rejected: '這個動作沒有被執行，局面不變。常見原因：seq 過期、動作不在 legal 裡。',
+  turn_forced: '伺服器代你結束了這個回合：時間到、動作數達上限，或被拒絕太多次。',
+  game_over: '這場結束，placement 是你的名次。可以再送 ready 開下一場。',
+  game_aborted: '這場被中止（例如引擎出錯），不計入戰績。',
+  ping: '心跳。伺服器定期送，確認連線還活著。',
+  pong: '回應心跳。任何訊息都算活著的訊號。',
+  error: '訊息格式不對或不被接受。看 reason。',
+  '(raw)': '這不是合法的 JSON 物件。'
+};
+
+let ws = null, last = null, lastAt = 0, inGame = false, autoTimer = null;
+const count = { up:0, down:0, bup:0, bdown:0 };
+
+function summary(m) {
+  switch (m.type) {
+    case 'hello': return 'key: ••••';
+    case 'welcome': return `bot ${m.bot}，每回合 ${m.turn_seconds} 秒，resumed=${m.resumed}`;
+    case 'ready': return `mode ${m.mode}`;
+    case 'queued': return `等待中 ${m.waiting}/${m.needed}`;
+    case 'game_start': return `game ${m.game}，seat ${m.seat}，seed ${m.seed}`;
+    case 'state': return `seq ${m.seq}　turn ${m.turn} ${m.phase}　${m.legal.length} 個可用動作`;
+    case 'action': return `seq ${m.seq}　action ${m.action}${m._name ? '　' + m._name : ''}`;
+    case 'rejected': case 'turn_forced': case 'error': case 'game_aborted': return m.reason || '';
+    case 'game_over': return `第 ${m.placement} 名，第 ${m.turn} 回合`;
+    default: return '';
+  }
+}
+
+function log(dir, raw, m) {
+  const type = m && m.type ? m.type : '(raw)';
+  const isPing = type === 'ping' || type === 'pong';
+  const el = document.createElement('details');
+  el.className = `m ${dir}${['rejected','error','turn_forced','game_aborted','(raw)'].includes(type) ? ' err' : ''}${isPing ? ' ping' : ''}`;
+  if (isPing && !$('showping').checked) el.hidden = true;
+  const t = new Date().toLocaleTimeString('zh-TW', { hour12:false }) + '.' + String(Date.now() % 1000).padStart(3, '0').slice(0, 1);
+  el.innerHTML = `<summary><span class="t">${t}</span><span class="d">${dir === 'up' ? '↑' : '↓'}</span><span class="ty">${esc(type)}</span><span class="s">${esc(m ? summary(m) : raw.slice(0, 80))}</span><span class="sz">${size(raw.length)}</span></summary>`;
+  el.addEventListener('toggle', () => {
+    if (!el.open || el.querySelector('.body')) return;
+    let shown = m;
+    if (m && m.type === 'hello') shown = { ...m, key: '••••（不顯示）' };
+    if (m && m.type === 'state') shown = { ...m, view: `（完整局面，約 ${size(JSON.stringify(m.view).length)}；按下面的按鈕展開）` };
+    if (m && m._name) { shown = { ...shown }; delete shown._name; }
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.innerHTML = `<p class="why">${WHY[type] || ''}</p><pre>${esc(m ? JSON.stringify(shown, null, 2) : raw)}</pre>`;
+    if (m && m.type === 'state') {
+      const b = document.createElement('button');
+      b.textContent = '展開 view';
+      b.style.marginTop = '6px';
+      b.onclick = () => { body.querySelector('pre').textContent = JSON.stringify(m, null, 2); b.remove(); };
+      body.appendChild(b);
+    }
+    el.appendChild(body);
+  });
+  const box = $('log'), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  box.appendChild(el);
+  while (box.children.length > 400) box.firstChild.remove();
+  if (stick) box.scrollTop = box.scrollHeight;
+  count[dir]++; count['b' + dir] += raw.length;
+  $('n-up').textContent = count.up; $('n-down').textContent = count.down;
+  $('b-up').textContent = size(count.bup); $('b-down').textContent = size(count.bdown);
+}
+
+function send(obj, note) {
+  if (!ws || ws.readyState !== 1) return;
+  const wire = { ...obj }; delete wire._name;
+  const raw = typeof obj === 'string' ? obj : JSON.stringify(wire);
+  ws.send(raw);
+  log('up', raw, typeof obj === 'string' ? null : obj);
+}
+
+function buttons() {
+  const open = ws && ws.readyState === 1;
+  $('connect').disabled = !!open; $('close').disabled = !open;
+  $('ready').disabled = !open || inGame;
+  $('t-junk').disabled = !open;
+  $('t-stale').disabled = $('t-illegal').disabled = !open || !last;
+  $('l1').classList.toggle('live', !!open);
+}
+
+function connect() {
+  const key = $('key').value.trim();
+  if (!key) { $('hint').textContent = '先填 bot 金鑰。'; $('key').focus(); return; }
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/play');
+  ws.onopen = () => { buttons(); send({ type:'hello', key }); };
+  ws.onmessage = e => {
+    let m = null; try { m = JSON.parse(e.data); } catch (x) {}
+    log('down', e.data, m);
+    if (m) handle(m);
+  };
+  ws.onclose = e => {
+    clearTimeout(autoTimer); last = null; inGame = false; ws = null; buttons();
+    $('hint').textContent = `連線已關閉（代碼 ${e.code}${e.code === 1008 ? '：金鑰不對，或被較新的連線取代' : ''}）。`;
+    renderState();
+  };
+}
+
+function handle(m) {
+  switch (m.type) {
+    case 'welcome':
+      $('hint').textContent = `已連線，身分是 ${m.bot}。${m.resumed ? '你有一場進行中的對局，已接回。' : '按「開始一場」。'}`;
+      inGame = !!m.resumed; break;
+    case 'game_start': inGame = true; break;
+    case 'state':
+      last = m; lastAt = performance.now(); inGame = true; renderState();
+      if ($('auto').checked) { clearTimeout(autoTimer); autoTimer = setTimeout(() => act(pick(m)), +$('speed').value); }
+      break;
+    case 'game_over': case 'game_aborted': inGame = false; last = null; renderState(m); break;
+    case 'ping': send({ type:'pong' }); break;
+  }
+  buttons();
+}
+
+// the same simple policy as example_bot.py
+function pick(m) {
+  for (const p of ['Choose', 'Play', 'Buy']) { const a = m.legal.find(x => x.name.startsWith(p)); if (a) return a; }
+  return m.legal.find(x => x.name === 'EndTurn') || m.legal[0];
+}
+function act(a) {
+  if (!last || !a) return;
+  const seq = last.seq; last = { ...last, sent:true };
+  send({ type:'action', seq, action:a.id, _name:a.name });
+  document.querySelectorAll('#state .acts button').forEach(b => b.disabled = true);
+}
+
+const cardName = c => c ? (c.name_zh || c.name || '?') : '?';
+function describe(a, me) {
+  const i = (a.name.match(/\((\d+)/) || a.name.match(/hand: (\d+)/) || [])[1];
+  if (i === undefined) return '';
+  const src = a.name.startsWith('Buy') ? me.shop : a.name.startsWith('Sell') ? me.board : a.name.startsWith('Play') ? me.hand
+            : a.name.startsWith('Choose') && me.pending ? (me.pending.options || me.pending.choices) : null;
+  const c = Array.isArray(src) ? src[+i] : null;
+  return c && typeof c === 'object' ? cardName(c) : '';
+}
+function zone(title, cards) {
+  return `<div class="zone"><span>${title}（${cards.length}）</span><div class="chips">${cards.length ? cards.map(c =>
+    `<span class="chip">${esc(cardName(c))}${c.atk !== undefined && c.hp !== undefined ? `<em>${c.atk}/${c.hp}</em>` : ''}</span>`).join('') : '<span class="muted small">空</span>'}</div></div>`;
+}
+function renderState(end) {
+  const box = $('state');
+  if (end) { box.innerHTML = end.type === 'game_over' ? `這場結束：<b>第 ${end.placement} 名</b>。<a href="/replay.html">看回放</a>，或再按「開始一場」。` : `這場被中止：${esc(end.reason || '')}`; return; }
+  if (!last) { box.innerHTML = '<span class="muted">還沒有收到 <code>state</code>。連線後按「開始一場」。</span>'; return; }
+  const me = last.view.me || {}, hero = me.hero ? cardName(me.hero) : '（還沒選英雄）';
+  box.innerHTML = `<div class="kv">
+      <div><span>回合</span><b>${last.turn}</b></div><div><span>階段</span><b>${esc(last.phase)}</b></div>
+      <div><span>SEQ</span><b>${last.seq}</b></div><div><span>金幣</span><b>${me.gold ?? '—'}</b></div>
+      <div><span>酒館等級</span><b>${me.tier ?? '—'}</b></div><div><span>生命</span><b>${me.health ?? '—'}${me.armor ? '+' + me.armor : ''}</b></div></div>
+    <div class="small muted" style="margin-top:4px">${esc(hero)}　席位 ${last.seat}　這則 state ${size(JSON.stringify(last).length)}</div>
+    <div class="timer"><i id="bar"></i></div>
+    ${zone('場上', me.board || [])}${zone('手牌', me.hand || [])}${zone('酒館', me.shop || [])}
+    <div class="zone"><span>可用動作（${last.legal.length}）：按一個就送出 action</span><div class="acts">${last.legal.map((a, i) =>
+      `<button data-i="${i}">${esc(a.name)}<small>${esc(describe(a, me))}</small></button>`).join('')}</div></div>`;
+  box.querySelector('.acts').onclick = e => { const b = e.target.closest('button'); if (b) act(last.legal[+b.dataset.i]); };
+}
+setInterval(() => {
+  const bar = $('bar'); if (!bar || !last) return;
+  const left = Math.max(0, last.seconds_left - (performance.now() - lastAt) / 1000);
+  bar.style.width = Math.min(100, left / Math.max(last.seconds_left, 1) * 100) + '%';
+  bar.style.background = left < 10 ? 'var(--bad)' : 'var(--accent)';
+}, 250);
+
+$('connect').onclick = connect;
+$('key').addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+$('close').onclick = () => ws && ws.close();
+$('ready').onclick = () => send({ type:'ready', mode:$('mode').value });
+$('auto').onchange = () => { if ($('auto').checked && last && !last.sent) act(pick(last)); else clearTimeout(autoTimer); };
+$('t-stale').onclick = () => last && send({ type:'action', seq:last.seq - 1, action:last.legal[0].id, _name:'（過期的 seq）' });
+$('t-illegal').onclick = () => last && send({ type:'action', seq:last.seq, action:99999, _name:'（不存在的動作）' });
+$('t-junk').onclick = () => send('這不是 JSON');
+$('clear').onclick = () => { $('log').innerHTML = ''; };
+$('showping').onchange = () => document.querySelectorAll('#log .ping').forEach(el => el.hidden = !$('showping').checked);
+buttons();
+
+const CFG = [
+  ['turnSeconds', 'ARENA_TURN_SECONDS', v => v + ' 秒', '每個回合（和選英雄）bot 有多少時間。時間到就 turn_forced。'],
+  ['maxActionsPerTurn', 'ARENA_MAX_ACTIONS_PER_TURN', v => v, '一個回合最多幾個動作，防止 bot 無限刷新。'],
+  ['maxRejectedPerTurn', 'ARENA_MAX_REJECTED_PER_TURN', v => v, '一個回合被拒絕幾次後，伺服器代為結束回合。'],
+  ['rankedMinBots', 'ARENA_RANKED_MIN_BOTS', v => v, '排名模式要幾個不同的 bot 在等才開桌。'],
+  ['lobbyWaitMs', 'ARENA_LOBBY_WAIT_MS', v => v + ' 毫秒', '人數夠了之後再等一下，讓更多 bot 進同一桌。'],
+  ['rankedMaxWaitSeconds', 'ARENA_RANKED_MAX_WAIT_SECONDS', v => v + ' 秒', '等這麼久還湊不滿就直接開，空位補內建 bot。'],
+  ['pingSeconds', 'ARENA_PING_SECONDS', v => v + ' 秒', '伺服器多久送一次心跳。'],
+  ['registrationOpen', 'ARENA_INVITE_CODE', v => v ? '已設定（開放註冊）' : '沒設定（不開放註冊）', '知道邀請碼的人可以在網站註冊。值不會顯示。'],
+];
+fetch('/api/settings').then(r => r.json()).then(s => {
+  $('cfg').innerHTML = CFG.map(([k, env, f, why]) => `<tr><td><code>${env}</code></td><td class="v">${esc(f(s[k]))}</td><td>${why}</td></tr>`).join('');
+}).catch(() => { $('cfg').innerHTML = '<tr><td colspan="3" class="muted">讀不到設定：後端沒有回應。</td></tr>'; });
+
+function health() {
+  fetch('/api/health').then(r => r.json()).then(h => {
+    const up = h.engine === 'up';
+    $('eng').innerHTML = `<span class="dot ${up ? 'on' : 'bad'}"></span>${up ? '正常，規則版本 ' + esc(h.engineVersion || '?') : '沒有回應'}`;
+    $('l2').classList.toggle('live', up);
+    $('be').textContent = `連線中 bot ${h.connectedBots}，進行中的桌 ${h.liveTables}`;
+  }).catch(() => { $('eng').innerHTML = '<span class="dot bad"></span>後端沒有回應'; });
+}
+health(); setInterval(health, 5000);
+</script>
+</body>
+</html>

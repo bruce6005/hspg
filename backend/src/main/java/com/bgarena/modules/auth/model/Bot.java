@@ -23,6 +23,13 @@ public class Bot {
     @Column(nullable = false, unique = true, length = 64)
     private String keyHash;
 
+    /**
+     * Set for accounts made on the website ("pbkdf2$iterations$salt$hash"). Null for bots that
+     * only exist through ARENA_BOT_KEYS: those cannot log in.
+     */
+    @Column(length = 200)
+    private String passwordHash;
+
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -38,5 +45,7 @@ public class Bot {
     public String getName() { return name; }
     public String getKeyHash() { return keyHash; }
     public void setKeyHash(String keyHash) { this.keyHash = keyHash; }
+    public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public Instant getCreatedAt() { return createdAt; }
 }
