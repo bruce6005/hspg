@@ -11,7 +11,7 @@ import uuid
 from collections import OrderedDict
 
 import taverngym as tg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 from app import replay as replay_view
@@ -54,6 +54,12 @@ class Live:
             self.apply(seat, END_TURN if mask[END_TURN] else self.game.bot_action(seat))
             n += 1
         return n
+
+    def state(self, seat: int) -> bytes | None:
+        """What the seat's bot is sent when it has to act, as JSON; None when it has nothing to do.
+        The simulator writes the text itself: a state is 60 KB and more, and reading and writing it
+        again here took longer than everything else together."""
+        return self.game.seat_state(seat)
 
     def status(self) -> dict:
         g = self.game
@@ -159,8 +165,28 @@ def seat_state(gid: str, seat: int):
         }
 
 
+def _json(body: bytes) -> Response:
+    return Response(body, media_type="application/json")
+
+
+# The two calls a game mostly consists of. They take about a millisecond, so they run right on the
+# event loop: handing them to a worker thread would cost more than it gives.
+
+
+@app.get("/games/{gid}/seats/{seat}/state")
+async def seat_ready_state(gid: str, seat: int):
+    """The turn, the phase, the legal actions and the view of a seat that has to act; otherwise 204."""
+    _seat(seat)
+    live = _live(gid)
+    with live.lock:
+        state = live.state(seat)
+    return _json(state) if state is not None else Response(status_code=204)
+
+
 @app.post("/games/{gid}/seats/{seat}/action")
-def seat_action(gid: str, seat: int, body: Act):
+async def seat_action(gid: str, seat: int, body: Act):
+    """Applies the action. The answer is the game's status and, when the seat goes on acting, its
+    next state as the last field "state" (the backend relies on it being the last)."""
     _seat(seat)
     live = _live(gid)
     with live.lock:
@@ -172,7 +198,8 @@ def seat_action(gid: str, seat: int, body: Act):
             live.apply(seat, body.action)
         except ValueError as e:
             raise HTTPException(409, str(e))
-        return live.status()
+        status, state = json.dumps(live.status(), separators=(",", ":")).encode(), live.state(seat)
+    return _json(status if state is None else status[:-1] + b',"state":' + state + b"}")
 
 
 @app.post("/games/{gid}/seats/{seat}/bot-turn")

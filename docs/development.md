@@ -2,7 +2,7 @@
 
 這份給要改伺服器或自己架一台的人。只想帶 bot 來打，看 [README](../README.md)。
 
-規則由 AutoTavern 模擬器（taverngym）提供，這裡不實作任何遊戲規則。目前的規則版本是 Battlegrounds 37.2.2，來源是 MCG-NJU/AutoTavern 的 5 號 PR，在 `engine/Dockerfile` 以提交編號固定，要換版本改那兩個 `ARG`。規格見 [SPEC.md](../SPEC.md)，設計上的取捨見 [design.md](design.md)，流程圖見 [flow.png](flow.png)。
+規則由 AutoTavern 模擬器（taverngym）提供，這裡不實作任何遊戲規則。目前的規則版本是 Battlegrounds 37.2.2，來源是 MCG-NJU/AutoTavern 的 5 號 PR，在 `engine/Dockerfile` 以提交編號固定，要換版本改那兩個 `ARG`。`engine/patches/` 裡的修補檔在編譯前套用，只加一個輸出局面的函式，不改規則（見 design.md 3.10）。規格見 [SPEC.md](../SPEC.md)，設計上的取捨見 [design.md](design.md)，流程圖見 [flow.png](flow.png)。
 
 ## 結構
 
@@ -36,7 +36,7 @@ python bots/example_bot.py --key dev-key-alice --mode practice
 docker build -f engine/Dockerfile --target wheel -o wheels .
 ```
 
-Windows 要自己用 Rust 加 maturin 從 AutoTavern 原始碼編譯。
+Windows 要自己用 Rust 加 maturin 從 AutoTavern 原始碼編譯，編譯前先用 `git apply` 套上 `engine/patches/` 裡的修補檔。
 
 ```bash
 python -m venv .venv
@@ -169,7 +169,7 @@ cd backend && ./mvnw -DskipTests package && java -jar target/arena-backend-0.1.0
 | 層 | 怎麼跑 | 測什麼 |
 |---|---|---|
 | 後端（48 個） | `cd backend && ./mvnw verify` | 啟動整個後端，從外面用 WebSocket 和 HTTP 打它：連線協定、過期和不合法的動作、斷線重連、回合限制、房間、同時打很多場、註冊登入、金鑰更換、對局記錄。引擎用一個假的 HTTP 服務代替，所以每場只有三回合、結果固定 |
-| 引擎（11 個） | 見下方指令 | 規則服務的 HTTP 介面 |
+| 引擎（12 個） | 見下方指令 | 規則服務的 HTTP 介面，以及 Rust 直接寫的局面和模擬器原本的局面內容相同 |
 | 壓測 | `python bots/loadtest.py --bots 100` | 同時很多桌時的回應時間（見設計文件第 5 節） |
 
 ```bash

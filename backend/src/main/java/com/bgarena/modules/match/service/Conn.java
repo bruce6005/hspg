@@ -1,6 +1,7 @@
 package com.bgarena.modules.match.service;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -30,11 +31,19 @@ public class Conn {
 
     /** Returns false when the message could not be delivered. */
     public boolean send(JsonNode message) {
+        return send(message.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The same for a message that is JSON text (UTF-8) already. Given as bytes, because the session
+     * asks for the length twice, and for a message made from a String it is encoded for that each time.
+     */
+    public boolean send(byte[] message) {
         if (!raw.isOpen()) {
             return false;
         }
         try {
-            out.sendMessage(new TextMessage(message.toString()));
+            out.sendMessage(new TextMessage(message));
             return true;
         } catch (IOException | RuntimeException e) {
             return false;

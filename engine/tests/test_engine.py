@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app import main
 from app.main import app
 
 c = TestClient(app)
@@ -60,6 +61,36 @@ def test_a_game_can_have_any_number_of_tribes():
 def test_unknown_settings_are_refused():
     assert c.post("/games", json={"seed": 1, "config": {"lobby_types": ["CAT"]}}).status_code == 409
     assert c.post("/games", json={"seed": 1, "config": {"no_such_setting": 1}}).status_code == 409
+
+
+def test_ready_made_states_say_the_same_as_the_simulators_own_view():
+    """The bot is sent text the simulator wrote itself. It must be the whole view without the boards
+    the others have now, at every decision of a game, with and without settings."""
+    for seed, config in ((42, None), (7, {"hero_choices": 4, "lesser_trinket_turn": 6, "greater_trinket_turn": 9})):
+        gid = c.post("/games", json={"seed": seed, "config": config}).json()["id"]
+        seen = 0
+        while not c.get(f"/games/{gid}").json()["over"]:
+            for seat in range(8):
+                r = c.get(f"/games/{gid}/seats/{seat}/state")
+                while r.status_code == 200:
+                    state = r.json()
+                    whole = c.get(f"/games/{gid}/seats/{seat}").json()
+                    assert whole["needs_action"]
+                    assert state == {"turn": whole["turn"], "phase": whole["view"]["phase"],
+                                     "legal": whole["legal"], "view": whole["view"]}
+                    seen += 1
+                    action = main._games[gid].game.bot_action(seat)
+                    r = c.post(f"/games/{gid}/seats/{seat}/action", json={"action": action})
+                    after = r.json()
+                    assert {k: v for k, v in after.items() if k != "state"} == c.get(f"/games/{gid}").json()
+                    assert ("state" in after) == after["needs"][seat]
+                    if "state" not in after:
+                        break
+                    assert list(after)[-1] == "state"  # the backend cuts it off there
+                    r = c.get(f"/games/{gid}/seats/{seat}/state")
+                    assert after["state"] == r.json()
+        assert seen > 500
+        assert c.get(f"/games/{gid}/seats/0/state").status_code == 204
 
 
 def test_seat_view_hides_other_hands():

@@ -1,0 +1,92 @@
+diff --git a/crates/taverngym-py/src/lib.rs b/crates/taverngym-py/src/lib.rs
+index e3232fb..30cfb9a 100644
+--- a/crates/taverngym-py/src/lib.rs
++++ b/crates/taverngym-py/src/lib.rs
+@@ -54,6 +54,38 @@ fn obs_bytes<'py>(py: Python<'py>, o: &taverngym::obs::Observation) -> ObsBytes<
+     (f32_bytes(py, &o.floats), i32_bytes(py, &o.cards))
+ }
+ 
++/// The names of all actions as JSON strings, made once.
++fn action_names() -> &'static [String] {
++    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
++    NAMES.get_or_init(|| {
++        (0..N_ACTIONS)
++            .map(|a| serde_json::json!(action_name(a).unwrap_or_default()).to_string())
++            .collect()
++    })
++}
++
++fn seat_state_json(g: &Game, p: usize) -> Vec<u8> {
++    use std::io::Write;
++    let view = taverngym::debug::bot_view(g, p);
++    let mut out = Vec::with_capacity(128 * 1024);
++    // Writing to a Vec cannot fail.
++    let _ = write!(
++        out,
++        "{{\"turn\":{},\"phase\":{},\"legal\":[",
++        g.turn, view["phase"]
++    );
++    let names = action_names();
++    let legal = g.legal_mask(p);
++    for (n, a) in (0..N_ACTIONS).filter(|a| legal[*a]).enumerate() {
++        let comma = if n == 0 { "" } else { "," };
++        let _ = write!(out, "{comma}{{\"id\":{a},\"name\":{}}}", names[a]);
++    }
++    out.extend_from_slice(b"],\"view\":");
++    let _ = serde_json::to_writer(&mut out, &view);
++    out.push(b'}');
++    out
++}
++
+ /// A full eight-player game; every seat is driven explicitly (self-play, search, tests).
+ #[pyclass(name = "Game", skip_from_py_object)]
+ #[derive(Clone)]
+@@ -158,6 +190,17 @@ impl PyGame {
+         check_seat(&self.g, p)?;
+         Ok(py.detach(|| taverngym::debug::view(&self.g, p).to_string()))
+     }
++    /// Everything a bot in seat `p` is sent when it has to act, as ready-made JSON bytes:
++    /// `{"turn", "phase", "legal": [{"id", "name"}], "view"}` (`taverngym::debug::bot_view`).
++    /// None when the seat has nothing to do.
++    fn seat_state<'py>(&self, py: Python<'py>, p: usize) -> PyResult<Option<Bound<'py, PyBytes>>> {
++        check_seat(&self.g, p)?;
++        if !self.g.needs_action(p) {
++            return Ok(None);
++        }
++        let bytes = py.detach(|| seat_state_json(&self.g, p));
++        Ok(Some(PyBytes::new(py, &bytes)))
++    }
+     /// Run a debug command given as JSON (`{"cmd": "set_player", ...}`); returns JSON.
+     fn debug(&mut self, py: Python<'_>, cmd_json: &str) -> PyResult<String> {
+         let cmd: taverngym::debug::DebugCmd = serde_json::from_str(cmd_json)
+diff --git a/crates/taverngym/src/debug.rs b/crates/taverngym/src/debug.rs
+index 4a6dbd9..7c3d80c 100644
+--- a/crates/taverngym/src/debug.rs
++++ b/crates/taverngym/src/debug.rs
+@@ -620,6 +620,26 @@ pub fn public_view_without_combats(g: &Game, p: PlayerId) -> Value {
+     view_for(g, p, true, false)
+ }
+ 
++/// What the bot in seat `p` is sent: `view` without the boards the other seats have right now
++/// and ended last turn with (`seen_board` stays). They are not even built.
++pub fn bot_view(g: &Game, p: PlayerId) -> Value {
++    let mut view = view_for(g, p, true, false);
++    // Everybody may know how all combats of the last round ended.
++    view["combats"] = g
++        .last_combats
++        .iter()
++        .map(combat_json)
++        .collect::<Vec<_>>()
++        .into();
++    for o in view["opponents"].as_array_mut().into_iter().flatten() {
++        if let Some(o) = o.as_object_mut() {
++            o.remove("board");
++            o.remove("last_board");
++        }
++    }
++    view
++}
++
+ fn view_for(g: &Game, p: PlayerId, public: bool, combats: bool) -> Value {
+     let pl = &g.players[p];
+     let power_json = |slot: usize| {

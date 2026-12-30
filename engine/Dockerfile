@@ -16,6 +16,9 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 RUN pip install --no-cache-dir maturin
 WORKDIR /src
 RUN git init -q . && git fetch -q --depth 1 "${AUTOTAVERN_REPO}" "${AUTOTAVERN_REF}" && git checkout -q FETCH_HEAD
+# Our addition: Game.seat_state(), which writes what a bot is sent straight from Rust. No rule changes.
+COPY engine/patches /patches
+RUN git apply --verbose /patches/*.patch
 RUN maturin build --release --out /dist
 
 # docker build -f engine/Dockerfile --target wheel -o wheels .   copies the wheel out

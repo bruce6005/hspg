@@ -1,7 +1,9 @@
 package com.bgarena.modules.match.service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -96,6 +98,8 @@ public class Table implements Runnable {
     private String gameId;
     private boolean saved;
     private long deadline;
+    private Seat fresh; // the seat that has just acted, while freshState is still what it is to be sent next
+    private byte[] freshState;
 
     public Table(String tableId, String mode, long seed, List<String> botsBySeat, EngineClient engine, Lobby lobby,
             RecordService records, ArenaProperties props, Rules rules) {
@@ -183,8 +187,8 @@ public class Table implements Runnable {
         }
 
         int round = -1;
+        JsonNode st = engine.status(gameId); // from here on every call that changes the game brings the new one
         while (true) {
-            JsonNode st = engine.status(gameId);
             announceFinished(st);
             if (st.get("over").asBoolean()) {
                 finish(st);
@@ -206,14 +210,15 @@ public class Table implements Runnable {
                 }
             }
 
-            boolean moved = false;
+            JsonNode moved = null;
             for (Seat s : seats) {
                 if (needs(st, s) && (s.bot == null || s.botThisRound)) {
-                    engine.botTurn(gameId, s.index);
-                    moved = true;
+                    moved = engine.botTurn(gameId, s.index);
                 }
             }
-            if (moved) {
+            if (moved != null) {
+                st = moved;
+                fresh = null; // the others have moved since
                 continue;
             }
 
@@ -222,30 +227,36 @@ public class Table implements Runnable {
                     sendState(s);
                 }
             }
+            fresh = null;
 
             long wait = deadline - System.currentTimeMillis();
             if (wait <= 0) {
+                JsonNode forced = st;
                 for (Seat s : humans()) {
                     if (needs(st, s)) {
-                        engine.forceEnd(gameId, s.index);
+                        forced = engine.forceEnd(gameId, s.index);
                         s.timeouts++;
                         send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "time limit reached"));
                     }
                 }
+                st = forced;
                 continue;
             }
             Event e = events.poll(Math.min(wait, 1000), TimeUnit.MILLISECONDS);
             if (e instanceof ActionEvent a) {
-                onAction(a, st, turn);
+                st = onAction(a, st, turn);
             } else if (e instanceof ReconnectEvent r) {
                 for (Seat s : seats) {
                     s.dirty |= r.bot().equals(s.bot);
                 }
+            } else {
+                st = engine.status(gameId); // nobody acted for a second: is the engine still there?
             }
         }
     }
 
-    private void onAction(ActionEvent a, JsonNode st, int turn) {
+    /** Returns the status of the game after it. */
+    private JsonNode onAction(ActionEvent a, JsonNode st, int turn) {
         Seat s = null;
         List<String> open = new ArrayList<>(); // the states this bot could answer now
         for (Seat own : seatsByBot().getOrDefault(a.bot(), List.of())) {
@@ -261,40 +272,47 @@ public class Table implements Runnable {
             if (c != null) {
                 c.send(msg("rejected").put("seq", a.seq()).put("reason", why));
             }
-            return;
+            return st;
         }
+        EngineClient.Acted acted;
         try {
-            engine.act(gameId, s.index, a.action());
+            acted = engine.act(gameId, s.index, a.action());
         } catch (EngineClient.Refused refused) {
             s.rejected++;
             send(s, msg("rejected").put("seq", a.seq()).put("reason", refused.getMessage()));
             if (s.rejected >= props.maxRejectedPerTurn()) {
-                engine.forceEnd(gameId, s.index);
+                st = engine.forceEnd(gameId, s.index);
                 send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "too many rejected actions"));
             }
-            return;
+            return st;
         }
         s.actions++;
         s.dirty = true;
         if (s.actions >= props.maxActionsPerTurn()) {
-            engine.forceEnd(gameId, s.index);
+            JsonNode forced = engine.forceEnd(gameId, s.index);
             send(s, msg("turn_forced").put("seat", s.index).put("turn", turn).put("reason", "action limit reached"));
+            return forced;
         }
+        fresh = s;
+        freshState = acted.state();
+        return acted.status();
     }
 
     private void sendState(Seat s) {
-        JsonNode seat = engine.seat(gameId, s.index);
-        if (!seat.get("needs_action").asBoolean()) {
+        byte[] state = s == fresh ? freshState : engine.state(gameId, s.index);
+        if (state == null) {
             return;
         }
         s.seq = lobby.nextSeq(s.bot, this, s.seq);
-        ObjectNode m = msg("state");
-        m.put("seat", s.index).put("seq", s.seq).put("turn", seat.get("turn").asInt());
-        m.put("phase", seat.get("view").path("phase").asText());
-        m.put("seconds_left", Math.max(0, (deadline - System.currentTimeMillis()) / 1000.0));
-        m.set("legal", seat.get("legal"));
-        m.set("view", seat.get("view"));
-        if (send(s, m)) {
+        byte[] head = msg("state").put("seat", s.index).put("seq", s.seq)
+                .put("seconds_left", Math.max(0, (deadline - System.currentTimeMillis()) / 1000.0)).toString()
+                .getBytes(StandardCharsets.UTF_8);
+        // Both are JSON objects: the fields of the state (turn, phase, legal, view) follow those of the head.
+        byte[] message = Arrays.copyOf(head, head.length + state.length - 1);
+        message[head.length - 1] = ',';
+        System.arraycopy(state, 1, message, head.length, state.length - 1);
+        Conn c = lobby.conn(s.bot);
+        if (c != null && c.send(message)) {
             s.dirty = false;
         }
     }

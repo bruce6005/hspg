@@ -132,15 +132,31 @@ public final class FakeEngine {
             }
             reply(x, 200, n);
         } else {
-            ObjectNode n = json.createObjectNode().put("id", id).put("over", g.over).put("turn", g.turn);
-            ArrayNode placements = n.putArray("placements");
-            ArrayNode needs = n.putArray("needs");
-            for (int s = 0; s < 8; s++) {
-                placements.add(g.placements[s]);
-                needs.add(!g.over && !g.ended[s]);
-            }
-            reply(x, 200, n);
+            reply(x, 200, status(g));
         }
+    }
+
+    private ObjectNode status(Game g) {
+        ObjectNode n = json.createObjectNode().put("over", g.over).put("turn", g.turn);
+        ArrayNode placements = n.putArray("placements");
+        ArrayNode needs = n.putArray("needs");
+        for (int s = 0; s < 8; s++) {
+            placements.add(g.placements[s]);
+            needs.add(!g.over && !g.ended[s]);
+        }
+        return n;
+    }
+
+    /** What a bot is sent for this seat: turn, phase, legal, view. */
+    private ObjectNode state(Game g, int s) {
+        String phase = g.turn == 0 ? "hero_select" : "recruit";
+        ObjectNode n = json.createObjectNode().put("turn", g.turn).put("phase", phase);
+        ArrayNode legal = n.putArray("legal");
+        legal.addObject().put("id", 0).put("name", "EndTurn");
+        legal.addObject().put("id", 1).put("name", "Buy(0)");
+        ObjectNode view = n.putObject("view").put("phase", phase);
+        view.putObject("me").put("gold", 3).putObject("hero").put("name", "Hero " + s).put("name_zh", "英雄" + s);
+        return n;
     }
 
     private void seat(HttpExchange x, String method, Game g, int s, String verb, String body) throws IOException {
@@ -150,13 +166,11 @@ public final class FakeEngine {
         }
         boolean needs = !g.over && !g.ended[s];
         if (verb == null) {
-            ObjectNode n = json.createObjectNode().put("needs_action", needs).put("turn", g.turn);
-            ArrayNode legal = n.putArray("legal");
-            legal.addObject().put("id", 0).put("name", "EndTurn");
-            legal.addObject().put("id", 1).put("name", "Buy(0)");
-            ObjectNode view = n.putObject("view").put("phase", g.turn == 0 ? "hero_select" : "recruit");
-            view.putObject("me").put("gold", 3).putObject("hero").put("name", "Hero " + s).put("name_zh", "英雄" + s);
-            reply(x, 200, n);
+            reply(x, 200, state(g, s).put("needs_action", needs));
+            return;
+        }
+        if (verb.equals("/state")) {
+            reply(x, needs ? 200 : 204, needs ? state(g, s) : null);
             return;
         }
         if (!needs) {
@@ -187,10 +201,19 @@ public final class FakeEngine {
                 }
             }
         }
-        reply(x, 200, json.createObjectNode().put("ok", true));
+        ObjectNode after = status(g);
+        if (verb.equals("/action") && !g.over && !g.ended[s]) {
+            after.set("state", state(g, s)); // the last field, as the real engine does it
+        }
+        reply(x, 200, after);
     }
 
     private void reply(HttpExchange x, int status, ObjectNode body) throws IOException {
+        if (body == null) {
+            x.sendResponseHeaders(status, -1);
+            x.close();
+            return;
+        }
         byte[] bytes = json.writeValueAsBytes(body);
         x.getResponseHeaders().set("Content-Type", "application/json");
         x.sendResponseHeaders(status, bytes.length);
