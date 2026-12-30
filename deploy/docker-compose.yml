@@ -1,5 +1,12 @@
 # Production: runs the images published by CI behind Caddy (HTTPS).
 #   cd deploy && cp .env.example .env && edit .env && docker compose up -d
+
+x-engine: &engine
+  image: ghcr.io/bruce6005/hspg-engine:${ARENA_TAG:-latest}
+  restart: unless-stopped
+  expose:
+    - "8090"
+
 services:
   caddy:
     image: caddy:2
@@ -16,11 +23,11 @@ services:
     depends_on:
       - backend
 
-  engine:
-    image: ghcr.io/bruce6005/hspg-engine:${ARENA_TAG:-latest}
-    restart: unless-stopped
-    expose:
-      - "8090"
+  # One engine uses about one core. Three suit a machine with four; what is left is for the rest.
+  # To change how many, add or remove a service here and in ARENA_ENGINE_URL below.
+  engine: *engine
+  engine-2: *engine
+  engine-3: *engine
 
   db:
     image: postgres:17-alpine
@@ -47,10 +54,13 @@ services:
         condition: service_healthy
       engine:
         condition: service_started
+      engine-2:
+        condition: service_started
+      engine-3:
+        condition: service_started
     environment:
-      # One engine: this machine has one core. With more cores, add engine services and list
-      # their addresses here, separated by commas (see the docker-compose.yml one folder up).
-      ARENA_ENGINE_URL: http://engine:8090
+      # Games are spread over these; a game stays on the engine that made it.
+      ARENA_ENGINE_URL: http://engine:8090,http://engine-2:8090,http://engine-3:8090
       # Either may be empty, but with both empty nobody can ever connect a bot.
       ARENA_BOT_KEYS: ${ARENA_BOT_KEYS:-}
       ARENA_INVITE_CODE: ${ARENA_INVITE_CODE:-}

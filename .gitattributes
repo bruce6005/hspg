@@ -1,0 +1,2 @@
+# Applied with git apply inside a Linux build; with CRLF endings it does not fit.
+*.patch text eol=lf
